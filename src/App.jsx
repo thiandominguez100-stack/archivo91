@@ -43,7 +43,6 @@ function AuthPanel() {
         const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await setDoc(doc(db, "profiles", result.user.uid), {
           uid: result.user.uid,
-          email: email.trim().toLowerCase(),
           username: cleanUsername,
           displayName: displayName.trim() || cleanUsername,
           bio: "",
