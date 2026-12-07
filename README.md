@@ -14,7 +14,7 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 
 ### Publicaciones e interacción
 - Feed en tiempo real ordenado por fecha.
-- Publicaciones de texto y una imagen comprimida.
+- Publicaciones de texto y hasta cinco imágenes comprimidas con desplazamiento horizontal.
 - Edición y eliminación de publicaciones propias.
 - Me gusta en publicaciones.
 - Comentarios, respuestas y me gusta en comentarios.

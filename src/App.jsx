@@ -34,6 +34,22 @@ function friendlyError(error) {
   return messages[error?.code] || error?.message || "Ocurrió un error inesperado.";
 }
 
+function postMediaList(post) {
+  if (Array.isArray(post?.mediaDataUrls)) return post.mediaDataUrls.filter(Boolean).slice(0, 5);
+  return post?.mediaDataUrl ? [post.mediaDataUrl] : [];
+}
+
+function PostMedia({ post, className = "" }) {
+  const media = postMediaList(post);
+  if (!media.length) return null;
+  return <div className={"post-media-carousel " + className} aria-label={media.length + " imágenes"}>
+    {media.map((src, index) => <div className="post-media-slide" key={index}>
+      <img src={src} alt={"Imagen " + (index + 1) + " de la publicación"} loading="lazy" />
+      {media.length > 1 && <span className="media-counter">{index + 1}/{media.length}</span>}
+    </div>)}
+  </div>;
+}
+
 function Avatar({ profile, size = "normal" }) {
   const name = profile?.username || profile?.displayName || "U";
   if (profile?.avatarDataUrl) {
@@ -226,7 +242,7 @@ function App() {
   const [savedIds, setSavedIds] = useState([]);
   const [page, setPage] = useState("home");
   const [postText, setPostText] = useState("");
-  const [postImage, setPostImage] = useState("");
+  const [postImages, setPostImages] = useState([]);
   const [storyImage, setStoryImage] = useState("");
   const [commentText, setCommentText] = useState("");
   const [commentPost, setCommentPost] = useState(null);
@@ -253,6 +269,7 @@ function App() {
   const [showCreate, setShowCreate] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [postMenu, setPostMenu] = useState(null);
+  const [clock, setClock] = useState(Date.now());
   const postImageInput = useRef(null);
   const storyImageInput = useRef(null);
   const avatarInput = useRef(null);
@@ -296,7 +313,7 @@ function App() {
     unsubscribers.push(onSnapshot(query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(80)),
       snap => setPosts(snap.docs.map(item => ({ id: item.id, ...item.data() }))),
       err => setNotice("No se pudo cargar el feed: " + friendlyError(err))));
-    unsubscribers.push(onSnapshot(collection(db, "profiles"), snap =>
+    unsubscribers.push(onSnapshot(query(collection(db, "profiles"), limit(60)), snap =>
       setProfiles(snap.docs.map(item => ({ uid: item.id, ...item.data() })).filter(item => item.uid !== user.uid)),
       err => setNotice(friendlyError(err))));
     unsubscribers.push(onSnapshot(query(collection(db, "follows"), where("followerId", "==", user.uid)),
@@ -315,6 +332,11 @@ function App() {
       snap => setSavedIds(snap.docs.map(item => item.data().postId))));
     return () => unsubscribers.forEach(stop => stop());
   }, [user]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -337,14 +359,14 @@ function App() {
   }, [profiles, searchText]);
   const unreadNotifications = notifications.filter(item => !item.read).length;
   const activeStories = useMemo(() => {
-    const recent = stories.filter(item => item.expiresAt?.toMillis?.() > Date.now());
+    const recent = stories.filter(item => item.expiresAt?.toMillis?.() > clock);
     const byOwner = new Map();
     for (const story of recent) {
       const old = byOwner.get(story.ownerId);
       if (!old || (story.createdAt?.toMillis?.() || 0) > (old.createdAt?.toMillis?.() || 0)) byOwner.set(story.ownerId, story);
     }
     return [...byOwner.values()].sort((a,b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-  }, [stories]);
+  }, [stories, clock]);
   const ownStory = activeStories.find(story => story.ownerId === user?.uid);
 
   async function notify(recipientId, kind, extra = {}) {
@@ -358,21 +380,33 @@ function App() {
 
   async function publishPost(event) {
     event.preventDefault();
-    if (!postText.trim() && !postImage) return;
+    if (!postText.trim() && postImages.length === 0) return;
     setBusy(true);
     try {
       await addDoc(collection(db, "posts"), {
         ownerId: user.uid, username: profile.username, displayName: profile.displayName || profile.username,
-        text: postText.trim(), mediaDataUrl: postImage || "", likedBy: [], createdAt: serverTimestamp()
+        text: postText.trim(), mediaDataUrls: postImages, likedBy: [], createdAt: serverTimestamp()
       });
-      setPostText(""); setPostImage(""); setShowCreate(false); setNotice("Publicación compartida.");
+      setPostText(""); setPostImages([]); setShowCreate(false); setNotice("Publicación compartida.");
     } catch (err) { setNotice("No se pudo publicar: " + friendlyError(err)); }
     finally { setBusy(false); }
   }
 
-  async function choosePostImage(file) {
-    try { setPostImage(await compressImage(file)); }
-    catch (err) { setNotice(friendlyError(err)); }
+  async function choosePostImages(fileList) {
+    const files = Array.from(fileList || []).filter(file => file.type.startsWith("image/"));
+    if (!files.length) return;
+    if (files.length > 5) setNotice("Puedes añadir hasta 5 imágenes por publicación. Se usarán las primeras 5.");
+    const selected = files.slice(0, 5);
+    setBusy(true);
+    try {
+      const perImageBudget = Math.floor(MAX_IMAGE_CHARS / selected.length);
+      const compressed = await Promise.all(selected.map(file => compressImage(file, perImageBudget)));
+      setPostImages(compressed);
+    } catch (err) {
+      setNotice(friendlyError(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function chooseStoryImage(file) {
@@ -431,7 +465,7 @@ function App() {
     event.preventDefault();
     if (!editingPost) return;
     const value = editText.trim();
-    if (!value && !editingPost.mediaDataUrl) {
+    if (!value && postMediaList(editingPost).length === 0) {
       setNotice("La publicación debe contener texto o una imagen.");
       return;
     }
@@ -642,7 +676,7 @@ function App() {
           </div>}
         </div>
       </div>
-      {post.mediaDataUrl && <img className="post-media" src={post.mediaDataUrl} alt="Imagen de la publicación" loading="lazy" />}
+      <PostMedia post={post} />
       {post.text && <div className="post-content"><button className="text-link strong" onClick={() => author && openProfile(author)}>{post.username}</button>{" "}{post.text}</div>}
       <div className="post-actions">
         <button className={"post-action " + (liked ? "liked" : "")} onClick={() => toggleLike(post)} aria-label="Me gusta"><Heart size={23} fill={liked ? "currentColor" : "none"} /></button>
@@ -740,7 +774,7 @@ function App() {
           </div></div>
           <div className="profile-tabs"><span className="active-tab"><ImageIcon size={15} /> PUBLICACIONES</span></div>
           <div className="profile-grid">{selectedPosts.map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
-            {post.mediaDataUrl ? <img src={post.mediaDataUrl} alt="" loading="lazy" /> : <div className="grid-text-post">{post.text}</div>}
+            {postMediaList(post).length ? <img src={postMediaList(post)[0]} alt="" loading="lazy" /> : <div className="grid-text-post">{post.text}</div>}
             <span><Heart size={16} fill="white" /> {(post.likedBy || []).length}</span>
           </button>)}{selectedPosts.length === 0 && <div className="empty-state"><ImageIcon size={28} /><h3>Sin publicaciones todavía</h3><p>Cuando se compartan publicaciones, aparecerán aquí.</p></div>}</div>
         </>;
@@ -791,7 +825,7 @@ function App() {
       {page === "saved" && <section className="profile-page">
         <div className="page-heading"><div><span className="eyebrow">COLECCIÓN PERSONAL</span><h1>Guardado</h1><p>Publicaciones que guardaste para volver a verlas.</p></div></div>
         <div className="profile-grid">{posts.filter(post => savedIds.includes(post.id)).map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
-          {post.mediaDataUrl ? <img src={post.mediaDataUrl} alt="" /> : <div className="grid-text-post">{post.text}</div>}
+          {postMediaList(post).length ? <img src={postMediaList(post)[0]} alt="" /> : <div className="grid-text-post">{post.text}</div>}
         </button>)}{savedIds.length === 0 && <div className="empty-state"><Bookmark size={28} /><h3>No has guardado publicaciones</h3><p>Usa el icono de marcador en cualquier publicación.</p></div>}</div>
       </section>}
 
@@ -815,19 +849,19 @@ function App() {
       return <button key={item.id} className={page === item.id ? "active" : ""} onClick={() => choosePage(item.id)} aria-label={item.label}><Icon size={22} />{item.id === "notifications" && unreadNotifications > 0 && <i />}</button>;
     })}</nav>
 
-    <input ref={postImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) choosePostImage(e.target.files[0]); e.target.value = ""; setShowCreate(true); }} />
+    <input ref={postImageInput} className="hidden-input" type="file" accept="image/*" multiple onChange={e => { if (e.target.files?.length) choosePostImages(e.target.files); e.target.value = ""; setShowCreate(true); }} />
     <input ref={storyImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) chooseStoryImage(e.target.files[0]); e.target.value = ""; }} />
     <input ref={avatarInput} className="hidden-input" type="file" accept="image/*" onChange={async e => { try { if (e.target.files?.[0]) setProfileAvatar(await compressImage(e.target.files[0], 350000)); } catch (err) { setNotice(friendlyError(err)); } e.target.value = ""; }} />
 
-    {showCreate && <div className="modal-backdrop" onClick={() => { setShowCreate(false); setPostImage(""); setStoryImage(""); }}>
+    {showCreate && <div className="modal-backdrop" onClick={() => { setShowCreate(false); setPostImages([]); setStoryImage(""); }}>
       <section className="create-modal" onClick={e => e.stopPropagation()}>
-        <header><button className="icon-button" onClick={() => { setShowCreate(false); setPostImage(""); setStoryImage(""); }}><X size={20} /></button><strong>Crear</strong><span /></header>
+        <header><button className="icon-button" onClick={() => { setShowCreate(false); setPostImages([]); setStoryImage(""); }}><X size={20} /></button><strong>Crear</strong><span /></header>
         {storyImage ? <div className="create-story-preview"><img src={storyImage} alt="Vista previa de historia" /><p>Tu historia desaparecerá después de 24 horas.</p><button className="primary-button" onClick={publishStory} disabled={busy}>{busy ? "Publicando..." : "Compartir historia"}</button></div> : <form className="create-form" onSubmit={publishPost}>
           <div className="create-user"><Avatar profile={profile} /><strong>{profile.username}</strong></div>
           <textarea value={postText} onChange={e => setPostText(e.target.value)} placeholder="Escribe un pie de foto..." rows="5" maxLength="2200" />
-          {postImage && <div className="post-image-preview"><img src={postImage} alt="Vista previa de publicación" /><button type="button" className="remove-preview" onClick={() => setPostImage("")}><X size={17} /></button></div>}
-          <div className="create-modal-tools"><button type="button" onClick={() => postImageInput.current?.click()}><ImagePlus size={20} /> Añadir foto</button><span>{postText.length}/2200 · imagen comprimida</span></div>
-          <button className="primary-button" disabled={busy || (!postText.trim() && !postImage)}>{busy ? "Publicando..." : "Compartir"}</button>
+          {postImages.length > 0 && <div className="post-images-preview">{postImages.map((src, index) => <div className="post-image-preview" key={index}><img src={src} alt={"Vista previa " + (index + 1)} /><button type="button" className="remove-preview" onClick={() => setPostImages(items => items.filter((_, i) => i !== index))}><X size={17} /></button></div>)}</div>}
+          <div className="create-modal-tools"><button type="button" onClick={() => postImageInput.current?.click()}><ImagePlus size={20} /> Añadir foto</button><span>{postText.length}/2200 · {postImages.length}/5 imágenes</span></div>
+          <button className="primary-button" disabled={busy || (!postText.trim() && postImages.length === 0)}>{busy ? "Publicando..." : "Compartir"}</button>
         </form>}
         <div className="story-create-link"><button onClick={() => storyImageInput.current?.click()}><Camera size={17} /> Crear historia con foto</button></div>
       </section>
@@ -845,7 +879,7 @@ function App() {
     {commentPost && <div className="modal-backdrop" onClick={() => setCommentPost(null)}>
       <section className="comments-modal" onClick={e => e.stopPropagation()}>
         <header><strong>Comentarios</strong><button className="icon-button" onClick={() => setCommentPost(null)}><X size={20} /></button></header>
-        {commentPost.mediaDataUrl && <img className="post-media" src={commentPost.mediaDataUrl} alt="Imagen de la publicación" />}
+        <PostMedia post={commentPost} />
         <div className="comment-original"><strong>@{commentPost.username}</strong><p>{commentPost.text}</p></div>
         <div className="comments-list">{comments.map(comment => {
           const liked = (comment.likedBy || []).includes(user.uid);
@@ -871,7 +905,7 @@ function App() {
       <section className="edit-post-modal" onClick={e => e.stopPropagation()}>
         <header><strong>Editar publicación</strong><button className="icon-button" onClick={() => setEditingPost(null)}><X size={20} /></button></header>
         <form onSubmit={savePostEdit}>
-          {editingPost.mediaDataUrl && <img src={editingPost.mediaDataUrl} alt="Imagen de la publicación" />}
+          <PostMedia post={editingPost} />
           <textarea value={editText} onChange={e => setEditText(e.target.value)} maxLength="2200" rows="6" placeholder="Escribe algo..." />
           <div className="edit-post-actions"><span>{editText.length}/2200</span><button className="primary-button">Guardar cambios</button></div>
         </form>

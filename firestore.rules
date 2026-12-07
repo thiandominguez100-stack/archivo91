@@ -13,6 +13,21 @@ service cloud.firestore {
         && request.resource.data.actorUsername == get(profilePath(request.auth.uid)).data.username
         && request.resource.data.actorDisplayName == get(profilePath(request.auth.uid)).data.displayName;
     }
+    function validMediaUrls(urls) {
+      return urls is list && urls.size() <= 5 && (
+        urls.size() == 0
+        || (urls.size() == 1 && urls[0] is string && urls[0].size() <= 720000)
+        || (urls.size() == 2 && urls[0] is string && urls[1] is string
+          && urls[0].size() + urls[1].size() <= 720000)
+        || (urls.size() == 3 && urls[0] is string && urls[1] is string && urls[2] is string
+          && urls[0].size() + urls[1].size() + urls[2].size() <= 720000)
+        || (urls.size() == 4 && urls[0] is string && urls[1] is string && urls[2] is string && urls[3] is string
+          && urls[0].size() + urls[1].size() + urls[2].size() + urls[3].size() <= 720000)
+        || (urls.size() == 5 && urls[0] is string && urls[1] is string && urls[2] is string && urls[3] is string && urls[4] is string
+          && urls[0].size() + urls[1].size() + urls[2].size() + urls[3].size() + urls[4].size() <= 720000)
+      );
+    }
+
     function participant(conversationId) {
       return signedIn()
         && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
@@ -30,7 +45,7 @@ service cloud.firestore {
         && request.resource.data.avatarDataUrl == ""
         && request.resource.data.theme == "light"
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
-        && request.resource.data.keys().hasOnly(['uid','username','displayName','bio','avatarDataUrl','createdAt','updatedAt']);
+        && request.resource.data.keys().hasOnly(['uid','username','displayName','bio','avatarDataUrl','theme','createdAt','updatedAt']);
       allow update: if owns(uid)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.username == resource.data.username
@@ -65,21 +80,19 @@ service cloud.firestore {
         && request.resource.data.displayName == get(profilePath(request.auth.uid)).data.displayName
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 2200
-        && request.resource.data.mediaDataUrl is string
-        && request.resource.data.mediaDataUrl.size() <= 720000
+        && validMediaUrls(request.resource.data.mediaDataUrls)
         && request.resource.data.likedBy == []
-        && request.resource.data.keys().hasOnly(['ownerId','username','displayName','text','mediaDataUrl','likedBy','createdAt']);
+        && request.resource.data.keys().hasOnly(['ownerId','username','displayName','text','mediaDataUrls','likedBy','createdAt']);
       allow update: if signedIn() && (
         (
           resource.data.ownerId == request.auth.uid
           && request.resource.data.ownerId == resource.data.ownerId
           && request.resource.data.username == resource.data.username
           && request.resource.data.displayName == resource.data.displayName
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text','mediaDataUrl'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text','mediaDataUrls'])
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 2200
-          && request.resource.data.mediaDataUrl is string
-          && request.resource.data.mediaDataUrl.size() <= 720000
+          && validMediaUrls(request.resource.data.mediaDataUrls)
         ) || (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
           && request.resource.data.likedBy is list
