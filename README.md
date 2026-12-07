@@ -10,7 +10,7 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 - Inicio de sesión con Google (debe habilitarse en Firebase Authentication).
 - Restablecimiento de contraseña por correo.
 - Creación automática del perfil al registrarse con Google.
-- Perfiles públicos con nombre de usuario, nombre visible, biografía y avatar.
+- Perfiles con nombre de usuario, nombre visible, biografía y avatar; opción de cuenta privada elegida al registrarse.
 - Edición del perfil y tema claro/oscuro persistente.
 
 ### Publicaciones e interacción
@@ -20,7 +20,7 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 - Me gusta en publicaciones.
 - Comentarios, respuestas y me gusta en comentarios.
 - Guardado de publicaciones.
-- Explorar usuarios, seguir/dejar de seguir y contadores básicos.
+- Explorar usuarios, seguir/dejar de seguir, contadores básicos y solicitudes de seguimiento para cuentas privadas.
 
 ### Historias y mensajes
 - Historias de imagen con visualizaciones y caducidad lógica a las 24 horas (solo cuentas públicas en esta fase).
@@ -36,6 +36,7 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 - Solo los participantes pueden leer conversaciones y mensajes.
 - Solo el destinatario puede marcar sus notificaciones como leídas.
 - Se valida la autoría de las notificaciones con el post, comentario, seguimiento o mensaje correspondiente.
+- Las publicaciones privadas solo pueden ser leídas por su propietario o por seguidores aprobados; los comentarios heredan el mismo permiso.
 - Las publicaciones privadas solo se consultan desde la cuenta propietaria o desde cuentas con seguimiento aprobado; los comentarios heredan ese permiso.
 
 Las reglas se encuentran en `firestore.rules`.

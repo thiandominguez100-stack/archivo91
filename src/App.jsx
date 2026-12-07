@@ -804,7 +804,7 @@ function App() {
       {page === "home" && <section className="feed-page">
         <div className="stories-row">
           <button className="story-tile" onClick={() => profile.isPrivate ? setNotice("Las historias de cuentas privadas todavía no están disponibles.") : (ownStory ? viewStory(ownStory) : storyImageInput.current?.click())}>
-            <span className={"story-ring " + (ownStory ? "" : "own-story")}><Avatar profile={profile} size="story" />{!ownStory && <i>+</i>}</span><span>Tu historia</span>
+            <span className={"story-ring " + (ownStory ? "" : "own-story")}><Avatar profile={profile} size="story" />{!ownStory && <i>+</i>}</span><span>{profile.isPrivate ? "Privada" : "Tu historia"}</span>
           </button>
           {activeStories.filter(story => story.ownerId !== user.uid).map(story => {
             const person = profiles.find(item => item.uid === story.ownerId);
