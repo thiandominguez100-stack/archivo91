@@ -24,7 +24,8 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 
 ### Historias y mensajes
 - Historias de imagen con visualizaciones y caducidad lógica a las 24 horas (solo cuentas públicas en esta fase).
-- Mensajes privados individuales en tiempo real.
+- Mensajes privados individuales y grupales en tiempo real.
+- Adjuntos de una imagen comprimida en mensajes privados.
 - Conversaciones grupales de hasta 10 participantes.
 - Notificaciones de me gusta, comentarios, nuevos seguidores y mensajes.
 - Diseño adaptable a escritorio y móvil.
@@ -43,11 +44,11 @@ Las reglas se encuentran en `firestore.rules`.
 
 ## Funciones pendientes
 
-Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, adjuntos y stickers en mensajes, silenciar conversaciones, abandonar y renombrar grupos, cambiar la privacidad de una cuenta después del registro, historias privadas, destacados y archivo de historias, filtros/crop avanzados, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
+Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, stickers, notas de voz y llamadas en mensajes, silenciar conversaciones, abandonar y renombrar grupos, cambiar la privacidad de una cuenta después del registro, historias privadas, destacados y archivo de historias, filtros/crop avanzados, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
 
 ## Límite de medios y plan Spark
 
-Esta versión no utiliza Cloud Storage for Firebase. Desde el 3 de febrero de 2026, Cloud Storage for Firebase requiere el plan Blaze incluso para el bucket predeterminado. Para respetar el requisito de permanecer en Spark, las imágenes pequeñas se comprimen en el navegador y se guardan como datos dentro de documentos de Firestore. El tamaño está limitado para no superar el límite de 1 MiB por documento.
+Esta versión no utiliza Cloud Storage for Firebase. Desde el 3 de febrero de 2026, Cloud Storage for Firebase requiere el plan Blaze incluso para el bucket predeterminado. Para respetar el requisito de permanecer en Spark, las imágenes pequeñas se comprimen en el navegador y se guardan como datos dentro de documentos de Firestore. El tamaño está limitado para no superar el límite de 1 MiB por documento. Los adjuntos de imagen en mensajes tienen su propio límite de 520.000 caracteres.
 
 El método de guardar imágenes dentro de Firestore es una solución de bajo volumen, no una arquitectura apropiada para una red social grande: consume cuota de documentos y lecturas, y puede agotar la cuota gratuita. Los vídeos no se almacenan en Firestore. Reels de vídeo, llamadas y adjuntos multimedia de mensajes están deshabilitados en esta versión.
 

@@ -372,9 +372,11 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.senderUsername == get(profilePath(request.auth.uid)).data.username
           && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 4000
-          && request.resource.data.keys().hasOnly(['senderId','senderUsername','text','createdAt']);
+          && request.resource.data.mediaDataUrl is string
+          && request.resource.data.mediaDataUrl.size() <= 520000
+          && (request.resource.data.text.size() > 0 || request.resource.data.mediaDataUrl.size() > 0)
+          && request.resource.data.keys().hasOnly(['senderId','senderUsername','text','mediaDataUrl','createdAt']);
         allow update: if false;
         allow delete: if participant(conversationId) && resource.data.senderId == request.auth.uid;
       }

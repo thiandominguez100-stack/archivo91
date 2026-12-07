@@ -202,7 +202,7 @@ function SetupScreen() {
   );
 }
 
-function MessageThread({ conversation, currentUser, messageText, setMessageText, sendMessage, messageBottom, onStart, onBack }) {
+function MessageThread({ conversation, currentUser, messageText, setMessageText, messageImage, setMessageImage, onPickImage, sendMessage, messageBottom, onStart, onBack }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   useEffect(() => {
@@ -223,11 +223,20 @@ function MessageThread({ conversation, currentUser, messageText, setMessageText,
       <header><button className="icon-button message-back" onClick={onBack}><ChevronLeft size={21} /></button><div><strong>{conversation.name || other.username || "Conversación"}</strong><small>{conversation.type === "group" ? "Grupo" : "Mensajes privados"}</small></div></header>
       <div className="message-list">
         {loading && <div className="message-loading">Cargando mensajes...</div>}
-        {messages.map(item => <div className={"message-bubble-row " + (item.senderId === currentUser.uid ? "mine" : "")} key={item.id}><div className="message-bubble">{item.text}<small>{item.createdAt?.toDate?.().toLocaleTimeString("es-AR", {hour:"2-digit",minute:"2-digit"}) || ""}</small></div></div>)}
+        {messages.map(item => <div className={"message-bubble-row " + (item.senderId === currentUser.uid ? "mine" : "")} key={item.id}><div className="message-bubble">
+          {item.mediaDataUrl && <img className="message-attachment" src={item.mediaDataUrl} alt="Imagen adjunta" loading="lazy" />}
+          {item.text && <div>{item.text}</div>}
+          <small>{item.createdAt?.toDate?.().toLocaleTimeString("es-AR", {hour:"2-digit",minute:"2-digit"}) || ""}</small>
+        </div></div>)}
         {messages.length === 0 && !loading && <div className="message-loading">Esta conversación está vacía. Envía el primer mensaje.</div>}
         <div ref={messageBottom} />
       </div>
-      <form className="message-compose" onSubmit={sendMessage}><input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Escribe un mensaje..." maxLength="4000" /><button className="primary-button compact" disabled={!messageText.trim()}><Send size={17} /></button></form>
+      {messageImage && <div className="message-attachment-preview"><img src={messageImage} alt="Imagen adjunta" /><button type="button" onClick={() => setMessageImage("")}><X size={15} /></button></div>}
+      <form className="message-compose" onSubmit={sendMessage}>
+        <button type="button" className="icon-button" onClick={onPickImage} aria-label="Adjuntar imagen"><ImagePlus size={19} /></button>
+        <input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Escribe un mensaje..." maxLength="4000" />
+        <button className="primary-button compact" disabled={!messageText.trim() && !messageImage}><Send size={17} /></button>
+      </form>
     </div>
   );
 }
@@ -268,6 +277,7 @@ function App() {
   const [activeStory, setActiveStory] = useState(null);
   const [activeConversation, setActiveConversation] = useState(null);
   const [messageText, setMessageText] = useState("");
+  const [messageImage, setMessageImage] = useState("");
   const [newMessageTarget, setNewMessageTarget] = useState(null);
   const [groupMode, setGroupMode] = useState(false);
   const [groupSelection, setGroupSelection] = useState([]);
@@ -279,6 +289,7 @@ function App() {
   const postImageInput = useRef(null);
   const storyImageInput = useRef(null);
   const avatarInput = useRef(null);
+  const messageImageInput = useRef(null);
   const messageBottom = useRef(null);
 
   useEffect(() => {
@@ -699,22 +710,38 @@ function App() {
     }
   }
 
+  async function chooseMessageImage(file) {
+    try {
+      setMessageImage(await compressImage(file, 520000));
+    } catch (err) {
+      setNotice(friendlyError(err));
+    }
+  }
+
   async function sendMessage(event) {
     event.preventDefault();
-    if (!activeConversation || !messageText.trim()) return;
+    if (!activeConversation || (!messageText.trim() && !messageImage)) return;
     const value = messageText.trim().slice(0, 4000);
+    const image = messageImage;
     setMessageText("");
+    setMessageImage("");
     try {
       const messageRef = await addDoc(collection(db, "conversations", activeConversation.id, "messages"), {
-        senderId: user.uid, senderUsername: profile.username, text: value, createdAt: serverTimestamp()
+        senderId: user.uid, senderUsername: profile.username,
+        text: value, mediaDataUrl: image || "", createdAt: serverTimestamp()
       });
       await updateDoc(doc(db, "conversations", activeConversation.id), {
-        lastMessage: value.slice(0, 120), lastSenderId: user.uid, updatedAt: serverTimestamp()
+        lastMessage: (value || (image ? "📷 Foto" : "")).slice(0, 120),
+        lastSenderId: user.uid, updatedAt: serverTimestamp()
       });
       await Promise.all((activeConversation.participants || []).filter(id => id !== user.uid).map(recipientId =>
         notify(recipientId, "message", { conversationId: activeConversation.id, messageId: messageRef.id })
       ));
-    } catch (err) { setNotice("No se pudo enviar el mensaje: " + friendlyError(err)); setMessageText(value); }
+    } catch (err) {
+      setNotice("No se pudo enviar el mensaje: " + friendlyError(err));
+      setMessageText(value);
+      setMessageImage(image);
+    }
   }
 
   if (!isFirebaseConfigured) return <SetupScreen />;
@@ -901,7 +928,7 @@ function App() {
           })}
           {conversations.length === 0 && <div className="conversation-empty">Todavía no hay conversaciones. Inicia un chat desde Explorar.</div>}
         </aside>
-        <MessageThread key={activeConversation?.id || "empty"} conversation={activeConversation} currentUser={user} messageText={messageText} setMessageText={setMessageText} sendMessage={sendMessage} messageBottom={messageBottom} onStart={() => { setSearchText(""); setNewMessageTarget({}); }} onBack={() => setActiveConversation(null)} />
+        <MessageThread key={activeConversation?.id || "empty"} conversation={activeConversation} currentUser={user} messageText={messageText} setMessageText={setMessageText} messageImage={messageImage} setMessageImage={setMessageImage} onPickImage={() => messageImageInput.current?.click()} sendMessage={sendMessage} messageBottom={messageBottom} onStart={() => { setSearchText(""); setNewMessageTarget({}); }} onBack={() => setActiveConversation(null)} />
       </div></section>}
 
       {page === "notifications" && <section className="notifications-page">
@@ -959,6 +986,7 @@ function App() {
     <input ref={postImageInput} className="hidden-input" type="file" accept="image/*" multiple onChange={e => { if (e.target.files?.length) choosePostImages(e.target.files); e.target.value = ""; setShowCreate(true); }} />
     <input ref={storyImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) chooseStoryImage(e.target.files[0]); e.target.value = ""; }} />
     <input ref={avatarInput} className="hidden-input" type="file" accept="image/*" onChange={async e => { try { if (e.target.files?.[0]) setProfileAvatar(await compressImage(e.target.files[0], 350000)); } catch (err) { setNotice(friendlyError(err)); } e.target.value = ""; }} />
+    <input ref={messageImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) chooseMessageImage(e.target.files[0]); e.target.value = ""; }} />
 
     {showCreate && <div className="modal-backdrop" onClick={() => { setShowCreate(false); setPostImages([]); setStoryImage(""); }}>
       <section className="create-modal" onClick={e => e.stopPropagation()}>

@@ -471,3 +471,9 @@ h1 { margin: 5px 0 0; font-size: 25px; letter-spacing: -.7px; font-weight: 740; 
 .theme-dark .follow-requests-panel { background: #19191f; border-color: var(--border); }
 .theme-dark .follow-request-row { border-color: var(--border); }
 .theme-dark .follow-request-row strong { color: #eee; }
+
+.message-attachment { display: block; max-width: min(260px, 100%); max-height: 320px; margin-bottom: 6px; border-radius: 10px; object-fit: contain; }
+.message-attachment-preview { position: relative; align-self: flex-start; margin: 10px 12px 0; padding: 5px; border: 1px solid var(--border); border-radius: 9px; background: #f5f5f5; }
+.message-attachment-preview img { display: block; max-width: 190px; max-height: 150px; object-fit: contain; }
+.message-attachment-preview button { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; color: white; background: #2229; }
+.theme-dark .message-attachment-preview { background: #25252c; border-color: var(--border); }
