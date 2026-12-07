@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   onAuthStateChanged, createUserWithEmailAndPassword,
-  signInWithEmailAndPassword, signOut, deleteUser,
-  sendPasswordResetEmail
+  signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider,
+  signOut, deleteUser, sendPasswordResetEmail
 } from "firebase/auth";
 import {
   addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc,
@@ -100,6 +100,7 @@ function AuthPanel() {
               displayName: displayName.trim() || cleanUsername,
               bio: "",
               avatarDataUrl: "",
+              theme: "light",
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp()
             });
@@ -113,6 +114,18 @@ function AuthPanel() {
       }
     } catch (err) { setError(friendlyError(err)); }
     finally { setBusy(false); }
+  }
+
+  async function signInGoogle() {
+    setError("");
+    setBusy(true);
+    try {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    } catch (err) {
+      setError(friendlyError(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function resetPassword() {
@@ -140,6 +153,9 @@ function AuthPanel() {
           {sentReset && <p className="success-message">Revisa tu correo para restablecer la contraseña.</p>}
           <button className="primary-button" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : mode === "login" ? "Iniciar sesión" : "Registrarme"}</button>
         </form>
+        <button type="button" className="google-button" onClick={signInGoogle} disabled={busy}>
+          <span className="google-g">G</span> Continuar con Google
+        </button>
         {mode === "login" && <button className="forgot-button" onClick={resetPassword}>¿Olvidaste tu contraseña?</button>}
         <div className="auth-switch">{mode === "login" ? "¿Todavía no tienes cuenta?" : "¿Ya tienes una cuenta?"}<button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); setSentReset(false); }}>{mode === "login" ? "Crear cuenta" : "Iniciar sesión"}</button></div>
       </section>
@@ -220,6 +236,8 @@ function App() {
   const [profileName, setProfileName] = useState("");
   const [profileBio, setProfileBio] = useState("");
   const [profileAvatar, setProfileAvatar] = useState("");
+  const [theme, setTheme] = useState("light");
+  const profileBootstrapRef = useRef(false);
   const [searchText, setSearchText] = useState("");
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [activeStory, setActiveStory] = useState(null);
@@ -253,6 +271,23 @@ function App() {
         const data = { uid: snap.id, ...snap.data() };
         setProfile(data); setProfileName(data.displayName || "");
         setProfileBio(data.bio || ""); setProfileAvatar(data.avatarDataUrl || "");
+        setTheme(data.theme === "dark" ? "dark" : "light");
+      } else if (user.providerData?.some(provider => provider.providerId === "google.com") && !profileBootstrapRef.current) {
+        profileBootstrapRef.current = true;
+        const base = (user.email || "usuario").split("@")[0].toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 12) || "usuario";
+        const username = base + "_" + user.uid.slice(0, 8).toLowerCase();
+        runTransaction(db, async transaction => {
+          const usernameRef = doc(db, "usernames", username);
+          const existing = await transaction.get(usernameRef);
+          if (existing.exists()) throw new Error("No se pudo reservar un nombre de usuario.");
+          transaction.set(usernameRef, { uid: user.uid, username });
+          transaction.set(doc(db, "profiles", user.uid), {
+            uid: user.uid, username, displayName: user.displayName || username,
+            bio: "", avatarDataUrl: "", theme: "light",
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+          });
+        }).catch(err => setNotice("No se pudo crear tu perfil: " + friendlyError(err)))
+          .finally(() => { profileBootstrapRef.current = false; });
       }
     }, err => setNotice(friendlyError(err))));
     unsubscribers.push(onSnapshot(query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(80)),
@@ -402,6 +437,17 @@ function App() {
     } catch (err) { setNotice("No se pudo actualizar el seguimiento: " + friendlyError(err)); }
   }
 
+  async function toggleTheme() {
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    setTheme(nextTheme);
+    try {
+      await updateDoc(doc(db, "profiles", user.uid), { theme: nextTheme, updatedAt: serverTimestamp() });
+    } catch (err) {
+      setTheme(theme);
+      setNotice("No se pudo guardar el tema: " + friendlyError(err));
+    }
+  }
+
   async function saveProfile(event) {
     event.preventDefault();
     try {
@@ -409,6 +455,7 @@ function App() {
         displayName: profileName.trim() || profile.username,
         bio: profileBio.trim().slice(0, 160),
         avatarDataUrl: profileAvatar,
+        theme,
         updatedAt: serverTimestamp()
       });
       setSelectedProfile(null); setPage("profile"); setNotice("Perfil actualizado.");
@@ -573,7 +620,7 @@ function App() {
     </article>;
   }
 
-  return <div className="app-shell">
+  return <div className={"app-shell " + (theme === "dark" ? "theme-dark" : "")}>
     <aside className={"sidebar " + (showMobileMenu ? "sidebar-open" : "")}>
       <button className="brand-mark side-brand" onClick={() => choosePage("home")}><Sparkles size={22} /><span>archivo91</span></button>
       <nav className="side-nav">{navItems.map(item => {
@@ -584,6 +631,7 @@ function App() {
       })}<button className="nav-item" onClick={() => setShowCreate(true)}><span className="nav-icon-wrap"><PlusSquare size={23} /></span><span>Crear</span></button></nav>
       <div className="sidebar-bottom">
         <button className="signed-user" onClick={() => choosePage("profile")}><Avatar profile={profile} /><div><strong>{profile.displayName || profile.username}</strong><span>@{profile.username}</span></div></button>
+        <button className="nav-item" onClick={toggleTheme}><Sparkles size={21} /><span>{theme === "dark" ? "Modo claro" : "Modo oscuro"}</span></button>
         <button className="nav-item logout" onClick={() => signOut(auth)}><LogOut size={21} /><span>Cerrar sesión</span></button>
       </div>
     </aside>

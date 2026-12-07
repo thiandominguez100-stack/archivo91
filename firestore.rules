@@ -28,18 +28,20 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.bio == ""
         && request.resource.data.avatarDataUrl == ""
+        && request.resource.data.theme == "light"
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
         && request.resource.data.keys().hasOnly(['uid','username','displayName','bio','avatarDataUrl','createdAt','updatedAt']);
       allow update: if owns(uid)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.username == resource.data.username
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','bio','avatarDataUrl','updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','bio','avatarDataUrl','theme','updatedAt'])
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() <= 40
         && request.resource.data.bio is string
         && request.resource.data.bio.size() <= 160
         && request.resource.data.avatarDataUrl is string
-        && request.resource.data.avatarDataUrl.size() <= 360000;
+        && request.resource.data.avatarDataUrl.size() <= 360000
+        && request.resource.data.theme in ['light','dark'];
       allow delete: if owns(uid);
     }
 
