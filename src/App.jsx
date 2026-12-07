@@ -358,7 +358,7 @@ function App() {
     unsubscribers.push(onSnapshot(query(collection(db, "followRequests"), where("targetId", "==", user.uid), limit(100)),
       snap => setIncomingFollowRequests(snap.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.status === "pending"))));
     unsubscribers.push(onSnapshot(query(collection(db, "followRequests"), where("requesterId", "==", user.uid), limit(100)),
-      snap => setOutgoingFollowRequests(snap.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => ["pending", "rejected"].includes(item.status))));
+      snap => setOutgoingFollowRequests(snap.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => ["pending", "rejected"].includes(item.status)))));
     unsubscribers.push(onSnapshot(query(collection(db, "follows"), limit(500)),
       snap => setAllFollows(snap.docs.map(item => item.data()))));
     unsubscribers.push(onSnapshot(query(collection(db, "stories"), where("expiresAt", ">", Timestamp.now()), orderBy("expiresAt"), limit(80)),
@@ -380,20 +380,16 @@ function App() {
       return;
     }
     const ownerIds = [...new Set([user.uid, ...following])];
-    const chunks = [];
-    for (let index = 0; index < ownerIds.length; index += 30) {
-      chunks.push(ownerIds.slice(index, index + 30));
-    }
     const snapshots = new Map();
-    const stops = chunks.map((ids, index) => onSnapshot(
-      query(collection(db, "posts"), where("ownerId", "in", ids), limit(100)),
+    const stops = ownerIds.map(ownerId => onSnapshot(
+      query(collection(db, "posts"), where("ownerId", "==", ownerId), limit(100)),
       snap => {
-        snapshots.set(index, snap.docs
+        snapshots.set(ownerId, snap.docs
           .map(item => ({ id: item.id, ...item.data() }))
           .filter(post => post.visibility === "followers"));
         setPrivatePosts([...snapshots.values()].flat());
       },
-      err => setNotice("No se pudieron cargar las publicaciones privadas: " + friendlyError(err))
+      err => setNotice("No se pudieron cargar las publicaciones de una cuenta seguida: " + friendlyError(err))
     ));
     return () => stops.forEach(stop => stop());
   }, [user, following]);
