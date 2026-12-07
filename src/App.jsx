@@ -202,11 +202,15 @@ function SetupScreen() {
   );
 }
 
-function MessageThread({ conversation, currentUser, messageText, setMessageText, messageImage, setMessageImage, onPickImage, sendMessage, messageBottom, onStart, onBack }) {
+function MessageThread({ conversation, currentUser, messageText, setMessageText, messageImage, setMessageImage, onPickImage, sendMessage, messageBottom, onStart, onBack, onToggleMute, onMarkUnread, onRenameGroup, onLeaveGroup }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [showConversationMenu, setShowConversationMenu] = useState(false);
   useEffect(() => {
     if (!conversation || !db) { setMessages([]); return; }
+    if ((conversation.unreadBy || []).includes(currentUser.uid)) {
+      updateDoc(doc(db, "conversations", conversation.id), { unreadBy: arrayRemove(currentUser.uid) }).catch(() => {});
+    }
     setLoading(true);
     return onSnapshot(
       query(collection(db, "conversations", conversation.id, "messages"), orderBy("createdAt", "asc"), limit(100)),
@@ -220,7 +224,23 @@ function MessageThread({ conversation, currentUser, messageText, setMessageText,
   const other = conversation.participantInfo?.[otherId] || {};
   return (
     <div className="message-thread">
-      <header><button className="icon-button message-back" onClick={onBack}><ChevronLeft size={21} /></button><div><strong>{conversation.name || other.username || "Conversación"}</strong><small>{conversation.type === "group" ? "Grupo" : "Mensajes privados"}</small></div></header>
+      <header className="message-thread-header">
+        <button className="icon-button message-back" onClick={onBack}><ChevronLeft size={21} /></button>
+        <div><strong>{conversation.name || other.username || "Conversación"}</strong><small>{conversation.type === "group" ? "Grupo" : "Mensajes privados"}{(conversation.mutedBy || []).includes(currentUser.uid) ? " · Silenciado" : ""}</small></div>
+        <div className="conversation-menu-wrap">
+          <button className="icon-button" aria-label="Opciones de conversación" onClick={() => setShowConversationMenu(value => !value)}><MoreHorizontal size={21} /></button>
+          {showConversationMenu && <div className="conversation-menu">
+            <button onClick={() => { onToggleMute(conversation); setShowConversationMenu(false); }}>
+              {(conversation.mutedBy || []).includes(currentUser.uid) ? "Activar notificaciones" : "Silenciar conversación"}
+            </button>
+            <button onClick={() => { onMarkUnread(conversation); setShowConversationMenu(false); }}>Marcar como no leído</button>
+            {conversation.type === "group" && <>
+              <button onClick={() => { onRenameGroup(conversation); setShowConversationMenu(false); }}>Cambiar nombre del grupo</button>
+              <button className="danger-text" onClick={() => { onLeaveGroup(conversation); setShowConversationMenu(false); }}>Salir del grupo</button>
+            </>}
+          </div>}
+        </div>
+      </header>
       <div className="message-list">
         {loading && <div className="message-loading">Cargando mensajes...</div>}
         {messages.map(item => <div className={"message-bubble-row " + (item.senderId === currentUser.uid ? "mine" : "")} key={item.id}><div className="message-bubble">
@@ -665,9 +685,10 @@ function App() {
         };
         const conversationRef = await addDoc(collection(db, "conversations"), {
           type: "direct", participants: [user.uid, target.uid], participantInfo: info,
-          createdBy: user.uid, lastMessage: "", updatedAt: serverTimestamp(), createdAt: serverTimestamp()
+          createdBy: user.uid, lastMessage: "", mutedBy: [], unreadBy: [],
+          updatedAt: serverTimestamp(), createdAt: serverTimestamp()
         });
-        setActiveConversation({ id: conversationRef.id, type: "direct", participants: [user.uid, target.uid], participantInfo: info });
+        setActiveConversation({ id: conversationRef.id, type: "direct", participants: [user.uid, target.uid], participantInfo: info, mutedBy: [], unreadBy: [] });
       }
       setNewMessageTarget(null); setPage("messages");
     } catch (err) { setNotice("No se pudo abrir la conversación: " + friendlyError(err)); }
@@ -695,9 +716,10 @@ function App() {
       const name = groupName.trim().slice(0, 40) || "Nuevo grupo";
       const created = await addDoc(collection(db, "conversations"), {
         type: "group", name, participants: participantIds, participantInfo: info,
-        createdBy: user.uid, lastMessage: "", updatedAt: serverTimestamp(), createdAt: serverTimestamp()
+        createdBy: user.uid, lastMessage: "", mutedBy: [], unreadBy: [],
+        updatedAt: serverTimestamp(), createdAt: serverTimestamp()
       });
-      setActiveConversation({ id: created.id, type: "group", name, participants: participantIds, participantInfo: info });
+      setActiveConversation({ id: created.id, type: "group", name, participants: participantIds, participantInfo: info, mutedBy: [], unreadBy: [] });
       setNewMessageTarget(null);
       setPage("messages");
       setGroupSelection([]);
@@ -730,18 +752,72 @@ function App() {
         senderId: user.uid, senderUsername: profile.username,
         text: value, mediaDataUrl: image || "", createdAt: serverTimestamp()
       });
+      const participants = activeConversation.participants || [];
+      const liveConversation = conversations.find(item => item.id === activeConversation.id) || activeConversation;
+      const recipients = participants.filter(id => id !== user.uid);
       await updateDoc(doc(db, "conversations", activeConversation.id), {
         lastMessage: (value || (image ? "📷 Foto" : "")).slice(0, 120),
-        lastSenderId: user.uid, updatedAt: serverTimestamp()
+        lastSenderId: user.uid,
+        unreadBy: recipients,
+        updatedAt: serverTimestamp()
       });
-      await Promise.all((activeConversation.participants || []).filter(id => id !== user.uid).map(recipientId =>
-        notify(recipientId, "message", { conversationId: activeConversation.id, messageId: messageRef.id })
+      await Promise.all(recipients
+        .filter(recipientId => !(liveConversation.mutedBy || []).includes(recipientId))
+        .map(recipientId => notify(recipientId, "message", { conversationId: activeConversation.id, messageId: messageRef.id })
       ));
     } catch (err) {
       setNotice("No se pudo enviar el mensaje: " + friendlyError(err));
       setMessageText(value);
       setMessageImage(image);
     }
+  }
+
+  async function toggleMuteConversation(conversation) {
+    const muted = (conversation.mutedBy || []).includes(user.uid);
+    try {
+      await updateDoc(doc(db, "conversations", conversation.id), {
+        mutedBy: muted ? arrayRemove(user.uid) : arrayUnion(user.uid)
+      });
+      setActiveConversation(current => current?.id === conversation.id
+        ? { ...current, mutedBy: muted ? (current.mutedBy || []).filter(id => id !== user.uid) : [...(current.mutedBy || []), user.uid] }
+        : current);
+      setNotice(muted ? "Notificaciones activadas." : "Conversación silenciada.");
+    } catch (err) { setNotice(friendlyError(err)); }
+  }
+
+  async function markConversationUnread(conversation) {
+    try {
+      await updateDoc(doc(db, "conversations", conversation.id), {
+        unreadBy: arrayUnion(user.uid)
+      });
+      setActiveConversation(null);
+      setNotice("Conversación marcada como no leída.");
+    } catch (err) { setNotice(friendlyError(err)); }
+  }
+
+  async function renameGroup(conversation) {
+    const nextName = window.prompt("Nuevo nombre del grupo:", conversation.name || "Grupo");
+    if (nextName === null) return;
+    const name = nextName.trim().slice(0, 40);
+    if (!name) { setNotice("El nombre del grupo no puede estar vacío."); return; }
+    try {
+      await updateDoc(doc(db, "conversations", conversation.id), { name });
+      setActiveConversation(current => current?.id === conversation.id ? { ...current, name } : current);
+      setNotice("Nombre del grupo actualizado.");
+    } catch (err) { setNotice(friendlyError(err)); }
+  }
+
+  async function leaveGroup(conversation) {
+    if (!window.confirm("¿Salir de este grupo? Ya no podrás ver los mensajes nuevos.")) return;
+    try {
+      await updateDoc(doc(db, "conversations", conversation.id), {
+        participants: arrayRemove(user.uid),
+        unreadBy: arrayRemove(user.uid),
+        mutedBy: arrayRemove(user.uid)
+      });
+      setActiveConversation(null);
+      setNotice("Has salido del grupo.");
+    } catch (err) { setNotice(friendlyError(err)); }
   }
 
   if (!isFirebaseConfigured) return <SetupScreen />;
@@ -923,12 +999,13 @@ function App() {
             const info = conv.participantInfo?.[otherId] || {};
             const person = profiles.find(item => item.uid === otherId);
             return <button key={conv.id} className={"conversation-item " + (activeConversation?.id === conv.id ? "selected" : "")} onClick={() => { setActiveConversation(conv); setNewMessageTarget(null); }}>
-              <Avatar profile={person || { username: info.username || conv.name || "U" }} size="large" /><span><strong>{conv.name || info.username || person?.username || "Conversación"}</strong><small>{conv.lastMessage || "Inicia una conversación"}</small></span>
+              <Avatar profile={person || { username: info.username || conv.name || "U" }} size="large" /><span><strong>{conv.name || info.username || person?.username || "Conversación"}</strong><small>{(conv.mutedBy || []).includes(user.uid) ? "Silenciado · " : ""}{conv.lastMessage || "Inicia una conversación"}</small></span>
+              {(conv.unreadBy || []).includes(user.uid) && <i className="conversation-unread-dot" />}
             </button>;
           })}
           {conversations.length === 0 && <div className="conversation-empty">Todavía no hay conversaciones. Inicia un chat desde Explorar.</div>}
         </aside>
-        <MessageThread key={activeConversation?.id || "empty"} conversation={activeConversation} currentUser={user} messageText={messageText} setMessageText={setMessageText} messageImage={messageImage} setMessageImage={setMessageImage} onPickImage={() => messageImageInput.current?.click()} sendMessage={sendMessage} messageBottom={messageBottom} onStart={() => { setSearchText(""); setNewMessageTarget({}); }} onBack={() => setActiveConversation(null)} />
+        <MessageThread key={activeConversation?.id || "empty"} conversation={conversations.find(item => item.id === activeConversation?.id) || activeConversation} currentUser={user} messageText={messageText} setMessageText={setMessageText} messageImage={messageImage} setMessageImage={setMessageImage} onPickImage={() => messageImageInput.current?.click()} sendMessage={sendMessage} messageBottom={messageBottom} onStart={() => { setSearchText(""); setNewMessageTarget({}); }} onBack={() => setActiveConversation(null)} onToggleMute={toggleMuteConversation} onMarkUnread={markConversationUnread} onRenameGroup={renameGroup} onLeaveGroup={leaveGroup} />
       </div></section>}
 
       {page === "notifications" && <section className="notifications-page">

@@ -477,3 +477,13 @@ h1 { margin: 5px 0 0; font-size: 25px; letter-spacing: -.7px; font-weight: 740; 
 .message-attachment-preview img { display: block; max-width: 190px; max-height: 150px; object-fit: contain; }
 .message-attachment-preview button { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; color: white; background: #2229; }
 .theme-dark .message-attachment-preview { background: #25252c; border-color: var(--border); }
+
+.message-thread-header { position: relative; }
+.conversation-menu-wrap { position: relative; margin-left: auto; }
+.conversation-menu { position: absolute; z-index: 15; top: 36px; right: 0; min-width: 205px; padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: white; box-shadow: 0 8px 25px #0002; }
+.conversation-menu button { display: block; width: 100%; padding: 10px 11px; border: 0; border-radius: 5px; background: transparent; color: #333; text-align: left; font-size: 11px; }
+.conversation-menu button:hover { background: #f5f4f8; }
+.conversation-unread-dot { flex: 0 0 auto; width: 9px; height: 9px; margin-left: auto; border-radius: 50%; background: #6d55c7; }
+.theme-dark .conversation-menu { background: #222229; border-color: var(--border); }
+.theme-dark .conversation-menu button { color: #eee; }
+.theme-dark .conversation-menu button:hover { background: #33313d; }

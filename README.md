@@ -25,7 +25,8 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 ### Historias y mensajes
 - Historias de imagen con visualizaciones y caducidad lógica a las 24 horas (solo cuentas públicas en esta fase).
 - Mensajes privados individuales y grupales en tiempo real.
-- Adjuntos de una imagen comprimida en mensajes privados.
+- Adjuntos de una imagen comprimida en mensajes.
+- Silenciar conversaciones, marcar como no leídas, renombrar grupos y salir de ellos.
 - Conversaciones grupales de hasta 10 participantes.
 - Notificaciones de me gusta, comentarios, nuevos seguidores y mensajes.
 - Diseño adaptable a escritorio y móvil.
@@ -44,7 +45,7 @@ Las reglas se encuentran en `firestore.rules`.
 
 ## Funciones pendientes
 
-Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, stickers, notas de voz y llamadas en mensajes, silenciar conversaciones, abandonar y renombrar grupos, cambiar la privacidad de una cuenta después del registro, historias privadas, destacados y archivo de historias, filtros/crop avanzados, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
+Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, stickers, notas de voz y llamadas en mensajes, carpetas Principal/General y solicitudes de mensajes, silenciar conversaciones, abandonar y renombrar grupos, cambiar la privacidad de una cuenta después del registro, historias privadas, destacados y archivo de historias, filtros/crop avanzados, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
 
 ## Límite de medios y plan Spark
 
