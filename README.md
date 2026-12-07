@@ -40,7 +40,7 @@ Las reglas se encuentran en `firestore.rules`.
 
 ## Funciones pendientes
 
-Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, adjuntos y stickers en mensajes, silenciar conversaciones, abandonar y renombrar grupos, cuentas privadas y solicitudes de seguimiento, destacados y archivo de historias, filtros/crop avanzados, múltiples imágenes por publicación, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
+Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, adjuntos y stickers en mensajes, silenciar conversaciones, abandonar y renombrar grupos, cuentas privadas y solicitudes de seguimiento, destacados y archivo de historias, filtros/crop avanzados, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
 
 ## Límite de medios y plan Spark
 
