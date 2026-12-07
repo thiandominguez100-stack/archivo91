@@ -1,6 +1,6 @@
 # Archivo91 — adaptación Firebase de Clonagram
 
-Archivo91 es una adaptación independiente de la interfaz y de los flujos sociales del proyecto Clonagram. Esta versión utiliza React + Vite, Firebase Authentication, Cloud Firestore y Firebase Hosting.
+Archivo91 es una adaptación de interfaz y flujos sociales del proyecto Clonagram, reimplementada con React + Vite, Firebase Authentication, Cloud Firestore y Firebase Hosting.
 
 ## Funciones implementadas en esta rama
 
@@ -8,20 +8,19 @@ Archivo91 es una adaptación independiente de la interfaz y de los flujos social
 - Perfiles públicos con nombre visible, biografía y avatar.
 - Feed en tiempo real.
 - Publicaciones de texto e imágenes comprimidas.
-- Me gusta y comentarios en tiempo real.
-- Seguimiento y sugerencias de cuentas.
+- Me gusta, comentarios y guardado de publicaciones.
+- Seguimiento, contadores de seguidores y sugerencias de cuentas.
 - Historias con imagen, visualizaciones y caducidad lógica a las 24 horas.
 - Mensajes privados individuales en tiempo real.
 - Notificaciones de me gusta, comentarios, seguidores y mensajes.
-- Guardado de publicaciones.
 - Diseño adaptable a escritorio y móvil.
-- Reglas de seguridad de Firestore.
+- Reglas de seguridad de Firestore para las colecciones utilizadas.
 
 ## Límite de medios y plan Spark
 
-Esta versión no utiliza Cloud Storage for Firebase. A partir del 3 de febrero de 2026, Cloud Storage for Firebase requiere el plan Blaze incluso para el bucket predeterminado. Para cumplir el requisito de permanecer en Spark, las fotos pequeñas se comprimen en el navegador y se almacenan como datos dentro de documentos de Firestore. El tamaño está limitado para respetar el límite de 1 MiB por documento.
+Esta versión no utiliza Cloud Storage for Firebase. Desde el 3 de febrero de 2026, Cloud Storage for Firebase requiere el plan Blaze incluso para el bucket predeterminado. Para respetar el requisito de permanecer en Spark, las fotos pequeñas se comprimen en el navegador y se guardan como datos dentro de documentos de Firestore. El tamaño está limitado para no superar el límite de 1 MiB por documento.
 
-No están implementados los Reels de vídeo, llamadas, mensajes con adjuntos ni procesamiento/transcodificación de vídeo. No se utiliza Mux, Supabase, Vercel ni almacenamiento de terceros. Las historias dejan de mostrarse al vencer su marca de tiempo; la eliminación física de documentos antiguos requiere una tarea administrativa o limpieza manual.
+No están implementados los Reels de vídeo, llamadas, grupos de chat, solicitudes de mensajes, filtros avanzados, carruseles de varias fotos, respuestas a comentarios, destacados ni archivo de historias. Tampoco se usa Mux, Supabase, Vercel ni almacenamiento externo. Las historias dejan de mostrarse al vencer su marca de tiempo; su eliminación física requiere limpieza manual o una tarea administrativa.
 
 ## Preparación de Firebase
 
@@ -34,11 +33,11 @@ No están implementados los Reels de vídeo, llamadas, mensajes con adjuntos ni 
 7. Publica las reglas con `firebase deploy --only firestore:rules`.
 8. Para publicar la web, ejecuta `npm run build`, `firebase login`, `firebase use --add` y `firebase deploy`.
 
-No publiques con reglas de Firestore abiertas. Las reglas de esta rama son la base de autorización y deben probarse en Firebase Emulator Suite antes de exponer el sitio a usuarios.
+No publiques con reglas de Firestore abiertas. Las reglas incluidas deben probarse en Firebase Emulator Suite antes de exponer el sitio a usuarios.
 
-## Cuotas gratuitas
+## Cuotas Spark
 
-La cuota sin costo de Firestore Standard incluye hasta 1 GiB almacenado, 50.000 lecturas diarias, 20.000 escrituras diarias, 20.000 eliminaciones diarias y 10 GiB de transferencia mensual. Firebase Hosting tiene 10 GB de almacenamiento y 360 MB diarios de transferencia sin costo. Si se superan las cuotas en Spark, las solicitudes pueden dejar de funcionar hasta el siguiente ciclo o hasta que se cambie el plan. Consulta las cuotas actuales en Firebase Console.
+Firestore Standard ofrece cuotas sin costo que incluyen 1 GiB almacenado, 50.000 lecturas diarias, 20.000 escrituras diarias, 20.000 eliminaciones diarias y 10 GiB de transferencia mensual. Firebase Hosting incluye hasta 10 GB de almacenamiento y 360 MB diarios de transferencia sin costo. En Spark, al alcanzar límites las solicitudes pueden dejar de funcionar hasta el siguiente ciclo. Consulta siempre la consola de Firebase para ver el consumo real.
 
 ## Desarrollo
 
@@ -50,4 +49,4 @@ npm run build
 
 ## Licencia y atribución
 
-Esta adaptación toma como base el proyecto [Clonagram](https://github.com/zivavu/Clonagram), publicado bajo licencia MIT. Se conserva el aviso de copyright y el texto de la licencia original en `LICENSE`. Archivo91 no está afiliado a Instagram ni Meta.
+Esta adaptación toma como base el proyecto [Clonagram](https://github.com/zivavu/Clonagram), publicado bajo licencia MIT. Se conserva el aviso de copyright y el texto de la licencia original en `LICENSE`. Archivo91 no está afiliado con Instagram ni Meta.

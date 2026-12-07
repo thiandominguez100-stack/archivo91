@@ -6,14 +6,14 @@ import {
 } from "firebase/auth";
 import {
   addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc,
-  getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction,
+  limit, onSnapshot, orderBy, query, runTransaction,
   serverTimestamp, setDoc, Timestamp, updateDoc, where
 } from "firebase/firestore";
 import {
-  Bell, Bookmark, Check, ChevronLeft, Compass, Heart, Home,
-  ImagePlus, LogOut, MessageCircle, MoreHorizontal, Plus, PlusSquare,
-  Search, Send, Settings, Sparkles, Trash2, UserRound, Users, X,
-  LoaderCircle, Film, Image as ImageIcon, Camera, ArrowLeft
+  Bell, Bookmark, ChevronLeft, Compass, Heart, Home,
+  ImagePlus, LogOut, MessageCircle, MoreHorizontal, PlusSquare,
+  Search, Send, Sparkles, Trash2, UserRound, X, LoaderCircle,
+  Film, Image as ImageIcon, Camera, ArrowLeft, Users
 } from "lucide-react";
 import { auth, db, isFirebaseConfigured } from "./firebase";
 
@@ -45,31 +45,25 @@ function Avatar({ profile, size = "normal" }) {
 async function compressImage(file, maxChars = MAX_IMAGE_CHARS) {
   if (!file || !file.type.startsWith("image/")) throw new Error("Selecciona una imagen válida.");
   const bitmap = await createImageBitmap(file);
-  const canvas = document.createElement("canvas");
   const maxDimension = 1280;
   const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  let width = Math.max(1, Math.round(bitmap.width * scale));
+  let height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { alpha: false });
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  let quality = 0.78;
-  let result = canvas.toDataURL("image/jpeg", quality);
-  while (result.length > maxChars && quality > 0.35) {
-    quality -= 0.08;
+  let result = "";
+  for (let pass = 0; pass < 7; pass++) {
+    canvas.width = width;
+    canvas.height = height;
+    context.drawImage(bitmap, 0, 0, width, height);
+    const quality = Math.max(0.35, 0.78 - pass * 0.07);
     result = canvas.toDataURL("image/jpeg", quality);
+    if (result.length <= maxChars) break;
+    width = Math.max(320, Math.round(width * 0.82));
+    height = Math.max(240, Math.round(height * 0.82));
   }
-  while (result.length > maxChars && canvas.width > 320) {
-    const smaller = document.createElement("canvas");
-    smaller.width = Math.max(320, Math.round(canvas.width * 0.82));
-    smaller.height = Math.max(240, Math.round(canvas.height * 0.82));
-    smaller.getContext("2d", { alpha: false }).drawImage(canvas, 0, 0, smaller.width, smaller.height);
-    canvas.width = smaller.width;
-    canvas.height = smaller.height;
-    canvas.getContext("2d", { alpha: false }).drawImage(smaller, 0, 0);
-    result = canvas.toDataURL("image/jpeg", 0.55);
-  }
-  if (result.length > maxChars) throw new Error("La imagen es demasiado grande incluso después de comprimirla. Prueba con otra imagen.");
+  bitmap.close();
+  if (result.length > maxChars) throw new Error("La imagen sigue siendo demasiado grande después de comprimirla. Prueba con otra.");
   return result;
 }
 
@@ -117,35 +111,24 @@ function AuthPanel() {
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
-    } catch (err) {
-      setError(friendlyError(err));
-    } finally {
-      setBusy(false);
-    }
+    } catch (err) { setError(friendlyError(err)); }
+    finally { setBusy(false); }
   }
 
   async function resetPassword() {
     setError("");
-    if (!email.trim()) {
-      setError("Escribe tu correo electrónico primero.");
-      return;
-    }
+    if (!email.trim()) { setError("Escribe tu correo electrónico primero."); return; }
     try {
       await sendPasswordResetEmail(auth, email.trim());
       setSentReset(true);
-    } catch (err) {
-      setError(friendlyError(err));
-    }
+    } catch (err) { setError(friendlyError(err)); }
   }
 
   return (
     <main className="auth-screen">
       <section className="auth-card">
         <div className="brand-mark"><Sparkles size={22} /><span>archivo91</span></div>
-        <div className="auth-heading">
-          <h1>{mode === "login" ? "Vuelve a tu comunidad" : "Crea tu cuenta"}</h1>
-          <p>Comparte momentos, encuentra personas y conversa con tu comunidad.</p>
-        </div>
+        <div className="auth-heading"><h1>{mode === "login" ? "Vuelve a tu comunidad" : "Crea tu cuenta"}</h1><p>Comparte momentos, encuentra personas y conversa con tu comunidad.</p></div>
         <form onSubmit={submit} className="auth-form">
           {mode === "register" && <>
             <label>Nombre de usuario<input value={username} onChange={e => setUsername(e.target.value)} minLength="3" maxLength="24" autoComplete="username" required /></label>
@@ -155,17 +138,10 @@ function AuthPanel() {
           <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength="6" autoComplete={mode === "login" ? "current-password" : "new-password"} required /></label>
           {error && <p className="error-message">{error}</p>}
           {sentReset && <p className="success-message">Revisa tu correo para restablecer la contraseña.</p>}
-          <button className="primary-button" disabled={busy}>
-            {busy ? <LoaderCircle className="spin" size={17} /> : mode === "login" ? "Iniciar sesión" : "Registrarme"}
-          </button>
+          <button className="primary-button" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : mode === "login" ? "Iniciar sesión" : "Registrarme"}</button>
         </form>
         {mode === "login" && <button className="forgot-button" onClick={resetPassword}>¿Olvidaste tu contraseña?</button>}
-        <div className="auth-switch">
-          {mode === "login" ? "¿Todavía no tienes cuenta?" : "¿Ya tienes una cuenta?"}
-          <button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); setSentReset(false); }}>
-            {mode === "login" ? "Crear cuenta" : "Iniciar sesión"}
-          </button>
-        </div>
+        <div className="auth-switch">{mode === "login" ? "¿Todavía no tienes cuenta?" : "¿Ya tienes una cuenta?"}<button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); setSentReset(false); }}>{mode === "login" ? "Crear cuenta" : "Iniciar sesión"}</button></div>
       </section>
       <p className="auth-footnote">Archivo91 · Comunidad social</p>
     </main>
@@ -174,22 +150,50 @@ function AuthPanel() {
 
 function SetupScreen() {
   return (
-    <main className="setup-screen">
-      <div className="setup-card">
-        <div className="brand-mark"><Sparkles size={22} /><span>archivo91</span></div>
-        <h1>Conecta tu proyecto Firebase</h1>
-        <p>Faltan los valores públicos de configuración de tu aplicación web Firebase.</p>
-        <ol>
-          <li>Abre Firebase Console → Configuración del proyecto → Tus apps.</li>
-          <li>Registra una aplicación web y copia sus valores de configuración.</li>
-          <li>Copia <code>.env.example</code> como <code>.env.local</code>.</li>
-          <li>Completa las variables <code>VITE_FIREBASE_*</code> y reinicia el servidor.</li>
-          <li>Activa Email/Password en Authentication y crea Cloud Firestore.</li>
-          <li>Publica las reglas incluidas en <code>firestore.rules</code>.</li>
-        </ol>
-        <p className="setup-note">Las claves públicas de la app web Firebase no son contraseñas. No coloques claves privadas ni credenciales de administrador en el frontend.</p>
+    <main className="setup-screen"><div className="setup-card">
+      <div className="brand-mark"><Sparkles size={22} /><span>archivo91</span></div>
+      <h1>Conecta tu proyecto Firebase</h1>
+      <p>Faltan los valores públicos de configuración de tu aplicación web Firebase.</p>
+      <ol>
+        <li>Abre Firebase Console → Configuración del proyecto → Tus apps.</li>
+        <li>Registra una aplicación web y copia sus valores de configuración.</li>
+        <li>Copia <code>.env.example</code> como <code>.env.local</code>.</li>
+        <li>Completa las variables <code>VITE_FIREBASE_*</code> y reinicia el servidor.</li>
+        <li>Activa Email/Password en Authentication y crea Cloud Firestore.</li>
+        <li>Publica las reglas incluidas en <code>firestore.rules</code>.</li>
+      </ol>
+      <p className="setup-note">Las claves públicas de la app web Firebase no son contraseñas. No coloques claves privadas ni credenciales de administrador en el frontend.</p>
+    </div></main>
+  );
+}
+
+function MessageThread({ conversation, currentUser, messageText, setMessageText, sendMessage, messageBottom, onStart, onBack }) {
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!conversation || !db) { setMessages([]); return; }
+    setLoading(true);
+    return onSnapshot(
+      query(collection(db, "conversations", conversation.id, "messages"), orderBy("createdAt", "asc"), limit(100)),
+      snap => { setMessages(snap.docs.map(item => ({ id: item.id, ...item.data() }))); setLoading(false); },
+      () => setLoading(false)
+    );
+  }, [conversation]);
+  useEffect(() => { messageBottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  if (!conversation) return <div className="message-empty"><div><MessageCircle size={39} /><h2>Tus mensajes</h2><p>Envía mensajes privados a otras personas de la comunidad.</p><button className="primary-button" onClick={onStart}>Enviar mensaje</button></div></div>;
+  const otherId = (conversation.participants || []).find(id => id !== currentUser.uid);
+  const other = conversation.participantInfo?.[otherId] || {};
+  return (
+    <div className="message-thread">
+      <header><button className="icon-button message-back" onClick={onBack}><ChevronLeft size={21} /></button><div><strong>{conversation.name || other.username || "Conversación"}</strong><small>{conversation.type === "group" ? "Grupo" : "Mensajes privados"}</small></div></header>
+      <div className="message-list">
+        {loading && <div className="message-loading">Cargando mensajes...</div>}
+        {messages.map(item => <div className={"message-bubble-row " + (item.senderId === currentUser.uid ? "mine" : "")} key={item.id}><div className="message-bubble">{item.text}<small>{item.createdAt?.toDate?.().toLocaleTimeString("es-AR", {hour:"2-digit",minute:"2-digit"}) || ""}</small></div></div>)}
+        {messages.length === 0 && !loading && <div className="message-loading">Esta conversación está vacía. Envía el primer mensaje.</div>}
+        <div ref={messageBottom} />
       </div>
-    </main>
+      <form className="message-compose" onSubmit={sendMessage}><input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Escribe un mensaje..." maxLength="4000" /><button className="primary-button compact" disabled={!messageText.trim()}><Send size={17} /></button></form>
+    </div>
   );
 }
 
@@ -200,6 +204,7 @@ function App() {
   const [posts, setPosts] = useState([]);
   const [stories, setStories] = useState([]);
   const [following, setFollowing] = useState([]);
+  const [allFollows, setAllFollows] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [savedIds, setSavedIds] = useState([]);
@@ -236,52 +241,37 @@ function App() {
 
   useEffect(() => {
     if (!user || !db) {
-      setProfile(null);
-      setPosts([]);
-      setProfiles([]);
+      setProfile(null); setPosts([]); setProfiles([]); setAllFollows([]);
       return;
     }
     const unsubscribers = [];
     unsubscribers.push(onSnapshot(doc(db, "profiles", user.uid), snap => {
       if (snap.exists()) {
         const data = { uid: snap.id, ...snap.data() };
-        setProfile(data);
-        setProfileName(data.displayName || "");
-        setProfileBio(data.bio || "");
-        setProfileAvatar(data.avatarDataUrl || "");
+        setProfile(data); setProfileName(data.displayName || "");
+        setProfileBio(data.bio || ""); setProfileAvatar(data.avatarDataUrl || "");
       }
     }, err => setNotice(friendlyError(err))));
-
-    unsubscribers.push(onSnapshot(
-      query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(80)),
+    unsubscribers.push(onSnapshot(query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(80)),
       snap => setPosts(snap.docs.map(item => ({ id: item.id, ...item.data() }))),
-      err => setNotice("No se pudo cargar el feed: " + friendlyError(err))
-    ));
-    unsubscribers.push(onSnapshot(collection(db, "profiles"), snap => {
-      setProfiles(snap.docs.map(item => ({ uid: item.id, ...item.data() })).filter(item => item.uid !== user.uid));
-    }, err => setNotice(friendlyError(err))));
-    unsubscribers.push(onSnapshot(
-      query(collection(db, "follows"), where("followerId", "==", user.uid)),
-      snap => setFollowing(snap.docs.map(item => item.data().followingId))
-    ));
-    unsubscribers.push(onSnapshot(
-      query(collection(db, "stories"), where("expiresAt", ">", Timestamp.now()), orderBy("expiresAt"), limit(80)),
+      err => setNotice("No se pudo cargar el feed: " + friendlyError(err))));
+    unsubscribers.push(onSnapshot(collection(db, "profiles"), snap =>
+      setProfiles(snap.docs.map(item => ({ uid: item.id, ...item.data() })).filter(item => item.uid !== user.uid)),
+      err => setNotice(friendlyError(err))));
+    unsubscribers.push(onSnapshot(query(collection(db, "follows"), where("followerId", "==", user.uid)),
+      snap => setFollowing(snap.docs.map(item => item.data().followingId))));
+    unsubscribers.push(onSnapshot(query(collection(db, "follows"), limit(500)),
+      snap => setAllFollows(snap.docs.map(item => item.data()))));
+    unsubscribers.push(onSnapshot(query(collection(db, "stories"), where("expiresAt", ">", Timestamp.now()), orderBy("expiresAt"), limit(80)),
       snap => setStories(snap.docs.map(item => ({ id: item.id, ...item.data() }))),
-      err => setNotice("No se pudieron cargar las historias: " + friendlyError(err))
-    ));
-    unsubscribers.push(onSnapshot(
-      query(collection(db, "notifications"), where("recipientId", "==", user.uid), limit(60)),
-      snap => setNotifications(snap.docs.map(item => ({ id: item.id, ...item.data() })).sort((a,b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)))
-    ));
-    unsubscribers.push(onSnapshot(
-      query(collection(db, "conversations"), where("participants", "array-contains", user.uid), limit(60)),
+      err => setNotice("No se pudieron cargar las historias: " + friendlyError(err))));
+    unsubscribers.push(onSnapshot(query(collection(db, "notifications"), where("recipientId", "==", user.uid), limit(60)),
+      snap => setNotifications(snap.docs.map(item => ({ id: item.id, ...item.data() })).sort((a,b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)))));
+    unsubscribers.push(onSnapshot(query(collection(db, "conversations"), where("participants", "array-contains", user.uid), limit(60)),
       snap => setConversations(snap.docs.map(item => ({ id: item.id, ...item.data() })).sort((a,b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0))),
-      err => setNotice("No se pudieron cargar los mensajes: " + friendlyError(err))
-    ));
-    unsubscribers.push(onSnapshot(
-      query(collection(db, "savedPosts"), where("userId", "==", user.uid), limit(100)),
-      snap => setSavedIds(snap.docs.map(item => item.data().postId))
-    ));
+      err => setNotice("No se pudieron cargar los mensajes: " + friendlyError(err))));
+    unsubscribers.push(onSnapshot(query(collection(db, "savedPosts"), where("userId", "==", user.uid), limit(100)),
+      snap => setSavedIds(snap.docs.map(item => item.data().postId))));
     return () => unsubscribers.forEach(stop => stop());
   }, [user]);
 
@@ -292,28 +282,17 @@ function App() {
   }, [notice]);
 
   useEffect(() => {
-    if (!user || !db || !commentPost) {
-      setComments([]);
-      return;
-    }
-    return onSnapshot(
-      query(collection(db, "posts", commentPost.id, "comments"), orderBy("createdAt", "asc"), limit(100)),
+    if (!user || !db || !commentPost) { setComments([]); return; }
+    return onSnapshot(query(collection(db, "posts", commentPost.id, "comments"), orderBy("createdAt", "asc"), limit(100)),
       snap => setComments(snap.docs.map(item => ({ id: item.id, ...item.data() }))),
-      err => setNotice(friendlyError(err))
-    );
+      err => setNotice(friendlyError(err)));
   }, [user, commentPost]);
 
   const ownPosts = useMemo(() => posts.filter(post => post.ownerId === user?.uid), [posts, user]);
-  const selectedPosts = useMemo(() => {
-    if (!selectedProfile) return ownPosts;
-    return posts.filter(post => post.ownerId === selectedProfile.uid);
-  }, [posts, selectedProfile, ownPosts]);
+  const selectedPosts = useMemo(() => !selectedProfile ? ownPosts : posts.filter(post => post.ownerId === selectedProfile.uid), [posts, selectedProfile, ownPosts]);
   const filteredPeople = useMemo(() => {
     const term = searchText.trim().toLowerCase();
-    return profiles.filter(person => !term ||
-      (person.username || "").toLowerCase().includes(term) ||
-      (person.displayName || "").toLowerCase().includes(term)
-    );
+    return profiles.filter(person => !term || (person.username || "").toLowerCase().includes(term) || (person.displayName || "").toLowerCase().includes(term));
   }, [profiles, searchText]);
   const unreadNotifications = notifications.filter(item => !item.read).length;
   const activeStories = useMemo(() => {
@@ -325,6 +304,7 @@ function App() {
     }
     return [...byOwner.values()].sort((a,b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
   }, [stories]);
+  const ownStory = activeStories.find(story => story.ownerId === user?.uid);
 
   async function notify(recipientId, kind, extra = {}) {
     if (!recipientId || recipientId === user.uid) return;
@@ -341,35 +321,22 @@ function App() {
     setBusy(true);
     try {
       await addDoc(collection(db, "posts"), {
-        ownerId: user.uid, username: profile.username,
-        displayName: profile.displayName || profile.username,
-        text: postText.trim(), mediaDataUrl: postImage || "",
-        likedBy: [], createdAt: serverTimestamp()
+        ownerId: user.uid, username: profile.username, displayName: profile.displayName || profile.username,
+        text: postText.trim(), mediaDataUrl: postImage || "", likedBy: [], createdAt: serverTimestamp()
       });
-      setPostText("");
-      setPostImage("");
-      setShowCreate(false);
-      setNotice("Publicación compartida.");
-    } catch (err) {
-      setNotice("No se pudo publicar: " + friendlyError(err));
-    } finally {
-      setBusy(false);
-    }
+      setPostText(""); setPostImage(""); setShowCreate(false); setNotice("Publicación compartida.");
+    } catch (err) { setNotice("No se pudo publicar: " + friendlyError(err)); }
+    finally { setBusy(false); }
   }
 
   async function choosePostImage(file) {
-    try {
-      const compressed = await compressImage(file);
-      setPostImage(compressed);
-    } catch (err) { setNotice(friendlyError(err)); }
+    try { setPostImage(await compressImage(file)); }
+    catch (err) { setNotice(friendlyError(err)); }
   }
 
   async function chooseStoryImage(file) {
-    try {
-      const compressed = await compressImage(file, 650000);
-      setStoryImage(compressed);
-      setShowCreate(true);
-    } catch (err) { setNotice(friendlyError(err)); }
+    try { setStoryImage(await compressImage(file, 650000)); setShowCreate(true); }
+    catch (err) { setNotice(friendlyError(err)); }
   }
 
   async function publishStory() {
@@ -377,15 +344,11 @@ function App() {
     setBusy(true);
     try {
       await addDoc(collection(db, "stories"), {
-        ownerId: user.uid, username: profile.username,
-        displayName: profile.displayName || profile.username,
-        mediaDataUrl: storyImage, viewedBy: [user.uid],
-        createdAt: serverTimestamp(),
+        ownerId: user.uid, username: profile.username, displayName: profile.displayName || profile.username,
+        mediaDataUrl: storyImage, viewedBy: [user.uid], createdAt: serverTimestamp(),
         expiresAt: Timestamp.fromMillis(Date.now() + STORY_LIFETIME_MS)
       });
-      setStoryImage("");
-      setShowCreate(false);
-      setNotice("Historia publicada. Estará visible durante 24 horas.");
+      setStoryImage(""); setShowCreate(false); setNotice("Historia publicada. Estará visible durante 24 horas.");
     } catch (err) { setNotice("No se pudo publicar la historia: " + friendlyError(err)); }
     finally { setBusy(false); }
   }
@@ -393,9 +356,7 @@ function App() {
   async function toggleLike(post) {
     const alreadyLiked = (post.likedBy || []).includes(user.uid);
     try {
-      await updateDoc(doc(db, "posts", post.id), {
-        likedBy: alreadyLiked ? arrayRemove(user.uid) : arrayUnion(user.uid)
-      });
+      await updateDoc(doc(db, "posts", post.id), { likedBy: alreadyLiked ? arrayRemove(user.uid) : arrayUnion(user.uid) });
       if (!alreadyLiked) await notify(post.ownerId, "like", { postId: post.id });
     } catch (err) { setNotice("No se pudo actualizar el me gusta: " + friendlyError(err)); }
   }
@@ -405,8 +366,7 @@ function App() {
     if (!commentPost || !commentText.trim()) return;
     try {
       await addDoc(collection(db, "posts", commentPost.id, "comments"), {
-        ownerId: user.uid, username: profile.username,
-        displayName: profile.displayName || profile.username,
+        ownerId: user.uid, username: profile.username, displayName: profile.displayName || profile.username,
         text: commentText.trim(), createdAt: serverTimestamp()
       });
       await notify(commentPost.ownerId, "comment", { postId: commentPost.id });
@@ -416,36 +376,24 @@ function App() {
 
   async function deletePost(post) {
     if (!window.confirm("¿Eliminar esta publicación?")) return;
-    try {
-      await deleteDoc(doc(db, "posts", post.id));
-      setPostMenu(null);
-      setNotice("Publicación eliminada.");
-    } catch (err) { setNotice(friendlyError(err)); }
+    try { await deleteDoc(doc(db, "posts", post.id)); setPostMenu(null); setNotice("Publicación eliminada."); }
+    catch (err) { setNotice(friendlyError(err)); }
   }
 
   async function toggleSave(post) {
     const saveId = user.uid + "_" + post.id;
     try {
-      if (savedIds.includes(post.id)) {
-        await deleteDoc(doc(db, "savedPosts", saveId));
-      } else {
-        await setDoc(doc(db, "savedPosts", saveId), {
-          userId: user.uid, postId: post.id, createdAt: serverTimestamp()
-        });
-      }
+      if (savedIds.includes(post.id)) await deleteDoc(doc(db, "savedPosts", saveId));
+      else await setDoc(doc(db, "savedPosts", saveId), { userId: user.uid, postId: post.id, createdAt: serverTimestamp() });
     } catch (err) { setNotice(friendlyError(err)); }
   }
 
   async function toggleFollow(target) {
     const followId = user.uid + "_" + target.uid;
-    const exists = following.includes(target.uid);
     try {
-      if (exists) {
-        await deleteDoc(doc(db, "follows", followId));
-      } else {
-        await setDoc(doc(db, "follows", followId), {
-          followerId: user.uid, followingId: target.uid, createdAt: serverTimestamp()
-        });
+      if (following.includes(target.uid)) await deleteDoc(doc(db, "follows", followId));
+      else {
+        await setDoc(doc(db, "follows", followId), { followerId: user.uid, followingId: target.uid, createdAt: serverTimestamp() });
         await notify(target.uid, "follow");
       }
     } catch (err) { setNotice("No se pudo actualizar el seguimiento: " + friendlyError(err)); }
@@ -460,9 +408,7 @@ function App() {
         avatarDataUrl: profileAvatar,
         updatedAt: serverTimestamp()
       });
-      setSelectedProfile(null);
-      setPage("profile");
-      setNotice("Perfil actualizado.");
+      setSelectedProfile(null); setPage("profile"); setNotice("Perfil actualizado.");
     } catch (err) { setNotice("No se pudo guardar el perfil: " + friendlyError(err)); }
   }
 
@@ -476,10 +422,8 @@ function App() {
 
   async function deleteStory(story) {
     if (story.ownerId !== user.uid) return;
-    try {
-      await deleteDoc(doc(db, "stories", story.id));
-      setActiveStory(null);
-    } catch (err) { setNotice(friendlyError(err)); }
+    try { await deleteDoc(doc(db, "stories", story.id)); setActiveStory(null); }
+    catch (err) { setNotice(friendlyError(err)); }
   }
 
   async function markNotificationRead(notification) {
@@ -489,41 +433,27 @@ function App() {
   }
 
   async function markAllNotificationsRead() {
-    try {
-      await Promise.all(notifications.filter(item => !item.read).map(item =>
-        updateDoc(doc(db, "notifications", item.id), { read: true })
-      ));
-    } catch (err) { setNotice(friendlyError(err)); }
+    try { await Promise.all(notifications.filter(item => !item.read).map(item => updateDoc(doc(db, "notifications", item.id), { read: true }))); }
+    catch (err) { setNotice(friendlyError(err)); }
   }
 
   async function openConversation(target) {
     setBusy(true);
     try {
-      const found = conversations.find(conv =>
-        conv.type === "direct" && conv.participants?.length === 2 && conv.participants.includes(target.uid)
-      );
-      if (found) {
-        setActiveConversation(found);
-      } else {
+      const found = conversations.find(conv => conv.type === "direct" && conv.participants?.length === 2 && conv.participants.includes(target.uid));
+      if (found) setActiveConversation(found);
+      else {
+        const info = {
+          [user.uid]: { username: profile.username, displayName: profile.displayName || profile.username },
+          [target.uid]: { username: target.username, displayName: target.displayName || target.username }
+        };
         const conversationRef = await addDoc(collection(db, "conversations"), {
-          type: "direct", participants: [user.uid, target.uid],
-          participantInfo: {
-            [user.uid]: { username: profile.username, displayName: profile.displayName || profile.username },
-            [target.uid]: { username: target.username, displayName: target.displayName || target.username }
-          },
-          createdBy: user.uid, lastMessage: "", updatedAt: serverTimestamp(),
-          createdAt: serverTimestamp()
+          type: "direct", participants: [user.uid, target.uid], participantInfo: info,
+          createdBy: user.uid, lastMessage: "", updatedAt: serverTimestamp(), createdAt: serverTimestamp()
         });
-        setActiveConversation({
-          id: conversationRef.id, type: "direct", participants: [user.uid, target.uid],
-          participantInfo: {
-            [user.uid]: { username: profile.username, displayName: profile.displayName || profile.username },
-            [target.uid]: { username: target.username, displayName: target.displayName || target.username }
-          }
-        });
+        setActiveConversation({ id: conversationRef.id, type: "direct", participants: [user.uid, target.uid], participantInfo: info });
       }
-      setNewMessageTarget(null);
-      setPage("messages");
+      setNewMessageTarget(null); setPage("messages");
     } catch (err) { setNotice("No se pudo abrir la conversación: " + friendlyError(err)); }
     finally { setBusy(false); }
   }
@@ -535,16 +465,14 @@ function App() {
     setMessageText("");
     try {
       await addDoc(collection(db, "conversations", activeConversation.id, "messages"), {
-        senderId: user.uid, senderUsername: profile.username,
-        text: value, createdAt: serverTimestamp()
+        senderId: user.uid, senderUsername: profile.username, text: value, createdAt: serverTimestamp()
       });
       await updateDoc(doc(db, "conversations", activeConversation.id), {
-        lastMessage: value.slice(0, 120),
-        lastSenderId: user.uid, updatedAt: serverTimestamp()
+        lastMessage: value.slice(0, 120), lastSenderId: user.uid, updatedAt: serverTimestamp()
       });
-      const recipients = (activeConversation.participants || []).filter(id => id !== user.uid);
-      await Promise.all(recipients.map(recipientId => notify(recipientId, "message", { conversationId: activeConversation.id })));
-      messageBottom.current?.scrollIntoView({ behavior: "smooth" });
+      await Promise.all((activeConversation.participants || []).filter(id => id !== user.uid).map(recipientId =>
+        notify(recipientId, "message", { conversationId: activeConversation.id })
+      ));
     } catch (err) { setNotice("No se pudo enviar el mensaje: " + friendlyError(err)); setMessageText(value); }
   }
 
@@ -563,20 +491,11 @@ function App() {
   ];
 
   function choosePage(nextPage) {
-    setSelectedProfile(null);
-    setActiveStory(null);
-    if (nextPage === "profile") setSelectedProfile(null);
+    setSelectedProfile(null); setActiveStory(null);
     if (nextPage === "messages" && !activeConversation) setNewMessageTarget(null);
-    setPage(nextPage);
-    setShowMobileMenu(false);
+    setPage(nextPage); setShowMobileMenu(false);
   }
-
-  function openProfile(person) {
-    setSelectedProfile(person);
-    setPage("profile");
-    setShowMobileMenu(false);
-  }
-
+  function openProfile(person) { setSelectedProfile(person); setPage("profile"); setShowMobileMenu(false); }
   function relativeDate(value) {
     const date = value?.toDate?.();
     if (!date) return "Ahora";
@@ -591,313 +510,241 @@ function App() {
     const liked = (post.likedBy || []).includes(user.uid);
     const saved = savedIds.includes(post.id);
     const author = post.ownerId === user.uid ? profile : profiles.find(person => person.uid === post.ownerId);
-    return (
-      <article className="post-card" key={post.id}>
-        <div className="post-header">
-          <button className="avatar-button" onClick={() => author && openProfile(author)}><Avatar profile={author || { username: post.username }} /></button>
-          <div className="post-author"><button className="text-link strong" onClick={() => author && openProfile(author)}>{post.username || "usuario"}</button><span>{relativeDate(post.createdAt)}</span></div>
-          <div className="post-menu-wrap">
-            <button className="icon-button" aria-label="Opciones" onClick={() => setPostMenu(postMenu === post.id ? null : post.id)}><MoreHorizontal size={21} /></button>
-            {postMenu === post.id && <div className="post-menu">
-              <button onClick={() => toggleSave(post)}><Bookmark size={16} />{saved ? "Quitar de guardados" : "Guardar publicación"}</button>
-              {post.ownerId === user.uid && <button className="danger-text" onClick={() => deletePost(post)}><Trash2 size={16} />Eliminar</button>}
-            </div>}
-          </div>
+    return <article className="post-card">
+      <div className="post-header">
+        <button className="avatar-button" onClick={() => author && openProfile(author)}><Avatar profile={author || { username: post.username }} /></button>
+        <div className="post-author"><button className="text-link strong" onClick={() => author && openProfile(author)}>{post.username || "usuario"}</button><span>{relativeDate(post.createdAt)}</span></div>
+        <div className="post-menu-wrap">
+          <button className="icon-button" aria-label="Opciones" onClick={() => setPostMenu(postMenu === post.id ? null : post.id)}><MoreHorizontal size={21} /></button>
+          {postMenu === post.id && <div className="post-menu">
+            <button onClick={() => toggleSave(post)}><Bookmark size={16} />{saved ? "Quitar de guardados" : "Guardar publicación"}</button>
+            {post.ownerId === user.uid && <button className="danger-text" onClick={() => deletePost(post)}><Trash2 size={16} />Eliminar</button>}
+          </div>}
         </div>
-        {post.mediaDataUrl && <img className="post-media" src={post.mediaDataUrl} alt="Imagen de la publicación" loading="lazy" />}
-        {post.text && <div className="post-content"><button className="text-link strong" onClick={() => author && openProfile(author)}>{post.username}</button>{" "}{post.text}</div>}
-        <div className="post-actions">
-          <button className={"post-action " + (liked ? "liked" : "")} onClick={() => toggleLike(post)} aria-label="Me gusta"><Heart size={23} fill={liked ? "currentColor" : "none"} /></button>
-          <button className="post-action" onClick={() => { setCommentPost(post); setCommentText(""); }} aria-label="Comentar"><MessageCircle size={23} /></button>
-          <button className={"post-action save-action " + (saved ? "saved" : "")} onClick={() => toggleSave(post)} aria-label="Guardar"><Bookmark size={22} fill={saved ? "currentColor" : "none"} /></button>
-        </div>
-        <div className="post-counts">{(post.likedBy || []).length.toLocaleString("es-AR")} Me gusta</div>
-        <button className="comment-open" onClick={() => { setCommentPost(post); setCommentText(""); }}>Ver comentarios y añadir uno...</button>
-      </article>
-    );
+      </div>
+      {post.mediaDataUrl && <img className="post-media" src={post.mediaDataUrl} alt="Imagen de la publicación" loading="lazy" />}
+      {post.text && <div className="post-content"><button className="text-link strong" onClick={() => author && openProfile(author)}>{post.username}</button>{" "}{post.text}</div>}
+      <div className="post-actions">
+        <button className={"post-action " + (liked ? "liked" : "")} onClick={() => toggleLike(post)} aria-label="Me gusta"><Heart size={23} fill={liked ? "currentColor" : "none"} /></button>
+        <button className="post-action" onClick={() => { setCommentPost(post); setCommentText(""); }} aria-label="Comentar"><MessageCircle size={23} /></button>
+        <button className={"post-action save-action " + (saved ? "saved" : "")} onClick={() => toggleSave(post)} aria-label="Guardar"><Bookmark size={22} fill={saved ? "currentColor" : "none"} /></button>
+      </div>
+      <div className="post-counts">{(post.likedBy || []).length.toLocaleString("es-AR")} Me gusta</div>
+      <button className="comment-open" onClick={() => { setCommentPost(post); setCommentText(""); }}>Ver comentarios y añadir uno...</button>
+    </article>;
   }
 
-  return (
-    <div className="app-shell">
-      <aside className={"sidebar " + (showMobileMenu ? "sidebar-open" : "")}>
-        <button className="brand-mark side-brand" onClick={() => choosePage("home")}><Sparkles size={22} /><span>archivo91</span></button>
-        <nav className="side-nav">
-          {navItems.map(item => {
-            const Icon = item.icon;
-            return <button key={item.id} className={"nav-item " + (page === item.id ? "active" : "")} onClick={() => choosePage(item.id)}>
-              <span className="nav-icon-wrap"><Icon size={23} strokeWidth={1.8} />{item.id === "notifications" && unreadNotifications > 0 && <i className="nav-dot" />}</span><span>{item.label}</span>
+  return <div className="app-shell">
+    <aside className={"sidebar " + (showMobileMenu ? "sidebar-open" : "")}>
+      <button className="brand-mark side-brand" onClick={() => choosePage("home")}><Sparkles size={22} /><span>archivo91</span></button>
+      <nav className="side-nav">{navItems.map(item => {
+        const Icon = item.icon;
+        return <button key={item.id} className={"nav-item " + (page === item.id ? "active" : "")} onClick={() => choosePage(item.id)}>
+          <span className="nav-icon-wrap"><Icon size={23} strokeWidth={1.8} />{item.id === "notifications" && unreadNotifications > 0 && <i className="nav-dot" />}</span><span>{item.label}</span>
+        </button>;
+      })}<button className="nav-item" onClick={() => setShowCreate(true)}><span className="nav-icon-wrap"><PlusSquare size={23} /></span><span>Crear</span></button></nav>
+      <div className="sidebar-bottom">
+        <button className="signed-user" onClick={() => choosePage("profile")}><Avatar profile={profile} /><div><strong>{profile.displayName || profile.username}</strong><span>@{profile.username}</span></div></button>
+        <button className="nav-item logout" onClick={() => signOut(auth)}><LogOut size={21} /><span>Cerrar sesión</span></button>
+      </div>
+    </aside>
+
+    <main className="main-column">
+      <header className="mobile-header">
+        <button className="icon-button" onClick={() => setShowMobileMenu(!showMobileMenu)} aria-label="Abrir menú"><Sparkles size={21} /></button>
+        <strong>archivo91</strong>
+        <button className="icon-button" onClick={() => choosePage("notifications")} aria-label="Notificaciones"><Bell size={21} />{unreadNotifications > 0 && <i className="mobile-dot" />}</button>
+      </header>
+
+      {page === "home" && <section className="feed-page">
+        <div className="stories-row">
+          <button className="story-tile" onClick={() => ownStory ? viewStory(ownStory) : storyImageInput.current?.click()}>
+            <span className={"story-ring " + (ownStory ? "" : "own-story")}><Avatar profile={profile} size="story" />{!ownStory && <i>+</i>}</span><span>Tu historia</span>
+          </button>
+          {activeStories.filter(story => story.ownerId !== user.uid).map(story => {
+            const person = profiles.find(item => item.uid === story.ownerId);
+            return <button className="story-tile" key={story.id} onClick={() => viewStory(story)}>
+              <span className={"story-ring " + ((story.viewedBy || []).includes(user.uid) ? "story-seen" : "")}><Avatar profile={person || { username: story.username }} size="story" /></span>
+              <span>{story.username}</span>
             </button>;
           })}
-          <button className="nav-item" onClick={() => setShowCreate(true)}><span className="nav-icon-wrap"><PlusSquare size={23} /></span><span>Crear</span></button>
-        </nav>
-        <div className="sidebar-bottom">
-          <button className="signed-user" onClick={() => choosePage("profile")}><Avatar profile={profile} /><div><strong>{profile.displayName || profile.username}</strong><span>@{profile.username}</span></div></button>
-          <button className="nav-item logout" onClick={() => signOut(auth)}><LogOut size={21} /><span>Cerrar sesión</span></button>
         </div>
-      </aside>
-
-      <main className="main-column">
-        <header className="mobile-header">
-          <button className="icon-button" onClick={() => setShowMobileMenu(!showMobileMenu)} aria-label="Abrir menú"><Sparkles size={21} /></button>
-          <strong>archivo91</strong>
-          <button className="icon-button" onClick={() => choosePage("notifications")} aria-label="Notificaciones"><Bell size={21} />{unreadNotifications > 0 && <i className="mobile-dot" />}</button>
-        </header>
-
-        {page === "home" && <section className="feed-page">
-          <div className="stories-row">
-            <button className="story-tile" onClick={() => storyImageInput.current?.click()}>
-              <span className="story-ring own-story"><Avatar profile={profile} size="story" /><i>+</i></span><span>Tu historia</span>
-            </button>
-            {activeStories.filter(story => story.ownerId !== user.uid).map(story => {
-              const person = profiles.find(item => item.uid === story.ownerId);
-              return <button className="story-tile" key={story.id} onClick={() => viewStory(story)}>
-                <span className={"story-ring " + ((story.viewedBy || []).includes(user.uid) ? "story-seen" : "")}><Avatar profile={person || { username: story.username }} size="story" /></span>
-                <span>{story.username}</span>
-              </button>;
-            })}
+        <div className="feed-layout">
+          <div className="posts-list">
+            <div className="feed-heading"><h1>Inicio</h1><span>Publicaciones recientes</span></div>
+            <div className="quick-create"><Avatar profile={profile} /><button onClick={() => setShowCreate(true)}>Comparte una publicación...</button><button className="quick-image" onClick={() => postImageInput.current?.click()} aria-label="Añadir imagen"><ImagePlus size={21} /></button></div>
+            {posts.map(post => <PostCard post={post} key={post.id} />)}
+            {posts.length === 0 && <div className="empty-state"><Sparkles size={30} /><h3>Tu feed está esperando</h3><p>Comparte la primera publicación de la comunidad.</p></div>}
           </div>
-          <div className="feed-layout">
-            <div className="posts-list">
-              <div className="feed-heading"><h1>Inicio</h1><span>Publicaciones recientes</span></div>
-              <div className="quick-create">
-                <Avatar profile={profile} />
-                <button onClick={() => setShowCreate(true)}>Comparte una publicación...</button>
-                <button className="quick-image" onClick={() => postImageInput.current?.click()} aria-label="Añadir imagen"><ImagePlus size={21} /></button>
-              </div>
-              {posts.map(post => <PostCard post={post} key={post.id} />)}
-              {posts.length === 0 && <div className="empty-state"><Sparkles size={30} /><h3>Tu feed está esperando</h3><p>Comparte la primera publicación de la comunidad.</p></div>}
-            </div>
-            <aside className="feed-suggestions">
-              <button className="suggestion-me" onClick={() => choosePage("profile")}><Avatar profile={profile} size="large" /><span><strong>{profile.username}</strong><small>{profile.displayName || profile.username}</small></span><b>Tu perfil</b></button>
-              <div className="suggestion-title"><strong>Sugerencias para ti</strong><button onClick={() => choosePage("explore")}>Ver todo</button></div>
-              {profiles.slice(0, 5).map(person => <div className="suggestion-person" key={person.uid}>
-                <button className="avatar-button" onClick={() => openProfile(person)}><Avatar profile={person} /></button>
-                <button className="suggestion-name" onClick={() => openProfile(person)}><strong>{person.username}</strong><span>{person.displayName || "Nuevo en Archivo91"}</span></button>
-                <button className="follow-mini" onClick={() => toggleFollow(person)}>{following.includes(person.uid) ? "Siguiendo" : "Seguir"}</button>
-              </div>)}
-              <p className="suggestion-footer">Archivo91 · Comunidad social · Plan Firebase Spark</p>
-            </aside>
-          </div>
-        </section>}
-
-        {page === "explore" && <section className="explore-page">
-          <div className="page-heading"><div><span className="eyebrow">DESCUBRIR</span><h1>Explorar personas</h1><p>Encuentra y sigue otras cuentas de la comunidad.</p></div></div>
-          <div className="search-box"><Search size={18} /><input placeholder="Buscar por nombre o usuario" value={searchText} onChange={e => setSearchText(e.target.value)} /></div>
-          <div className="people-list">
-            {filteredPeople.map(person => <div className="person-row" key={person.uid}>
-              <button className="avatar-button" onClick={() => openProfile(person)}><Avatar profile={person} size="large" /></button>
-              <button className="person-info" onClick={() => openProfile(person)}><strong>{person.displayName || person.username}</strong><span>@{person.username}</span><small>{person.bio || "Usuario de Archivo91"}</small></button>
-              <button className={following.includes(person.uid) ? "secondary-button" : "follow-button"} onClick={() => toggleFollow(person)}>{following.includes(person.uid) ? "Siguiendo" : "Seguir"}</button>
-              <button className="icon-button" title="Enviar mensaje" onClick={() => openConversation(person)}><MessageCircle size={18} /></button>
+          <aside className="feed-suggestions">
+            <button className="suggestion-me" onClick={() => choosePage("profile")}><Avatar profile={profile} size="large" /><span><strong>{profile.username}</strong><small>{profile.displayName || profile.username}</small></span><b>Tu perfil</b></button>
+            <div className="suggestion-title"><strong>Sugerencias para ti</strong><button onClick={() => choosePage("explore")}>Ver todo</button></div>
+            {profiles.slice(0, 5).map(person => <div className="suggestion-person" key={person.uid}>
+              <button className="avatar-button" onClick={() => openProfile(person)}><Avatar profile={person} /></button>
+              <button className="suggestion-name" onClick={() => openProfile(person)}><strong>{person.username}</strong><span>{person.displayName || "Nuevo en Archivo91"}</span></button>
+              <button className="follow-mini" onClick={() => toggleFollow(person)}>{following.includes(person.uid) ? "Siguiendo" : "Seguir"}</button>
             </div>)}
-            {filteredPeople.length === 0 && <div className="empty-state"><Search size={28} /><h3>No encontramos personas</h3><p>Prueba con otro nombre de usuario.</p></div>}
-          </div>
-        </section>}
-
-        {page === "profile" && <section className="profile-page">
-          {(() => {
-            const shown = selectedProfile || profile;
-            const isOwn = shown.uid === user.uid;
-            const countFollowers = profiles.length ? null : null;
-            return <>
-              <div className="profile-header">
-                <Avatar profile={shown} size="profile" />
-                <div className="profile-details">
-                  <div className="profile-name-line"><h1>{shown.username}</h1>
-                    {isOwn ? <button className="secondary-button" onClick={() => setPage("settings")}>Editar perfil</button> : <>
-                      <button className={following.includes(shown.uid) ? "secondary-button" : "follow-button"} onClick={() => toggleFollow(shown)}>{following.includes(shown.uid) ? "Siguiendo" : "Seguir"}</button>
-                      <button className="secondary-button" onClick={() => openConversation(shown)}>Mensaje</button>
-                    </>}
-                  </div>
-                  <div className="profile-stats"><span><strong>{selectedPosts.length}</strong> publicaciones</span><span><strong>{following.filter(id => id === shown.uid).length}</strong> siguiendo desde tu cuenta</span></div>
-                  <strong>{shown.displayName || shown.username}</strong><p>{shown.bio || "Todavía no ha añadido una presentación."}</p>
-                </div>
-              </div>
-              <div className="profile-tabs"><span className="active-tab"><ImageIcon size={15} /> PUBLICACIONES</span></div>
-              <div className="profile-grid">
-                {selectedPosts.map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
-                  {post.mediaDataUrl ? <img src={post.mediaDataUrl} alt="" loading="lazy" /> : <div className="grid-text-post">{post.text}</div>}
-                  <span><Heart size={16} fill="white" /> {(post.likedBy || []).length}</span>
-                </button>)}
-                {selectedPosts.length === 0 && <div className="empty-state"><ImageIcon size={28} /><h3>Sin publicaciones todavía</h3><p>Cuando se compartan publicaciones, aparecerán aquí.</p></div>}
-              </div>
-            </>;
-          })()}
-        </section>}
-
-        {page === "settings" && <section className="profile-edit-page">
-          <button className="back-link" onClick={() => setPage("profile")}><ArrowLeft size={16} /> Volver al perfil</button>
-          <h1>Editar perfil</h1>
-          <form onSubmit={saveProfile} className="profile-form">
-            <div className="avatar-edit"><button type="button" onClick={() => avatarInput.current?.click()}><Avatar profile={{ ...profile, avatarDataUrl: profileAvatar }} size="profile" /><span><Camera size={18} /></span></button><div><strong>{profile.username}</strong><small>Elige una foto de perfil pequeña.</small></div></div>
-            <label>Nombre visible<input value={profileName} onChange={e => setProfileName(e.target.value)} maxLength="40" /></label>
-            <label>Presentación<textarea value={profileBio} onChange={e => setProfileBio(e.target.value)} maxLength="160" rows="4" /></label>
-            <div className="muted-counter">{profileBio.length}/160</div>
-            <button className="primary-button">Guardar cambios</button>
-          </form>
-          <p className="storage-note">Las imágenes se comprimen y se guardan dentro de Firestore. Cada archivo tiene un tamaño máximo limitado para respetar las restricciones del plan Spark.</p>
-        </section>}
-
-        {page === "messages" && <section className="messages-page">
-          <div className="messages-shell">
-            <aside className="conversation-sidebar">
-              <div className="messages-heading"><div><h1>Mensajes</h1><span>{profile.username}</span></div><button className="icon-button" onClick={() => setNewMessageTarget({})} aria-label="Nuevo mensaje"><PlusSquare size={21} /></button></div>
-              {conversations.map(conv => {
-                const otherId = (conv.participants || []).find(id => id !== user.uid);
-                const info = conv.participantInfo?.[otherId] || {};
-                const person = profiles.find(item => item.uid === otherId);
-                return <button key={conv.id} className={"conversation-item " + (activeConversation?.id === conv.id ? "selected" : "")} onClick={() => { setActiveConversation(conv); setNewMessageTarget(null); }}>
-                  <Avatar profile={person || { username: info.username || "U" }} size="large" />
-                  <span><strong>{info.username || person?.username || "Conversación"}</strong><small>{conv.lastMessage || "Inicia una conversación"}</small></span>
-                </button>;
-              })}
-              {conversations.length === 0 && <div className="conversation-empty">Todavía no hay conversaciones. Inicia un chat desde Explorar.</div>}
-            </aside>
-            <MessageThread
-              key={activeConversation?.id || "empty"}
-              conversation={activeConversation}
-              currentUser={user}
-              profile={profile}
-              messageText={messageText}
-              setMessageText={setMessageText}
-              sendMessage={sendMessage}
-              messageBottom={messageBottom}
-              onStart={() => setNewMessageTarget({})}
-              onBack={() => setActiveConversation(null)}
-            />
-          </div>
-        </section>}
-
-        {page === "notifications" && <section className="notifications-page">
-          <div className="page-heading"><div><span className="eyebrow">ACTIVIDAD</span><h1>Notificaciones</h1><p>Me gusta, comentarios, nuevos seguidores y mensajes.</p></div><button className="secondary-button" onClick={markAllNotificationsRead}>Marcar todo como leído</button></div>
-          <div className="notifications-list">
-            {notifications.map(item => <button className={"notification-row " + (!item.read ? "unread" : "")} key={item.id} onClick={() => { markNotificationRead(item); if (item.postId) { const found = posts.find(post => post.id === item.postId); if (found) { setCommentPost(found); } } if (item.conversationId) { const found = conversations.find(conv => conv.id === item.conversationId); if (found) { setActiveConversation(found); setPage("messages"); } } }}>
-              <Avatar profile={profiles.find(person => person.uid === item.actorId) || { username: item.actorUsername }} />
-              <span><strong>{item.actorUsername || "Alguien"}</strong> {item.kind === "like" ? "indicó que le gusta tu publicación." : item.kind === "comment" ? "comentó en tu publicación." : item.kind === "follow" ? "empezó a seguirte." : "te envió un mensaje."}<small>{relativeDate(item.createdAt)}</small></span>
-              {!item.read && <i />}
-            </button>)}
-            {notifications.length === 0 && <div className="empty-state"><Bell size={28} /><h3>Todo está tranquilo</h3><p>Cuando alguien interactúe contigo, verás aquí su actividad.</p></div>}
-          </div>
-        </section>}
-
-        {page === "saved" && <section className="profile-page">
-          <div className="page-heading"><div><span className="eyebrow">COLECCIÓN PERSONAL</span><h1>Guardado</h1><p>Publicaciones que guardaste para volver a verlas.</p></div></div>
-          <div className="profile-grid">
-            {posts.filter(post => savedIds.includes(post.id)).map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
-              {post.mediaDataUrl ? <img src={post.mediaDataUrl} alt="" /> : <div className="grid-text-post">{post.text}</div>}
-            </button>)}
-            {savedIds.length === 0 && <div className="empty-state"><Bookmark size={28} /><h3>No has guardado publicaciones</h3><p>Usa el icono de marcador en cualquier publicación.</p></div>}
-          </div>
-        </section>}
-
-        {page === "reels" && <section className="reels-page">
-          <div className="page-heading"><div><span className="eyebrow">VÍDEOS CORTOS</span><h1>Reels</h1><p>Vídeos verticales de la comunidad.</p></div></div>
-          <div className="reels-unavailable"><Film size={38} /><h2>Reels de vídeo no disponibles en Spark</h2><p>La carga y reproducción de vídeo requiere almacenamiento de archivos. Cloud Storage for Firebase necesita el plan Blaze. Esta versión no utiliza servicios externos ni activa cobros.</p><p>Puedes publicar imágenes y texto en el feed y compartir historias de imagen de tamaño limitado.</p></div>
-        </section>}
-      </main>
-
-      <aside className="right-rail">
-        <button className="rail-profile" onClick={() => choosePage("profile")}><Avatar profile={profile} size="large" /><span><strong>{profile.username}</strong><small>{profile.displayName || profile.username}</small></span><b>Cambiar</b></button>
-        <div className="rail-box">
-          <div className="rail-heading"><strong>Sugerencias para ti</strong><button onClick={() => choosePage("explore")}>Ver todo</button></div>
-          {profiles.slice(0, 4).map(person => <div className="rail-suggestion" key={person.uid}>
-            <Avatar profile={person} />
-            <button onClick={() => openProfile(person)}><strong>{person.username}</strong><small>{person.displayName || "Nuevo en Archivo91"}</small></button>
-            <button className="follow-mini" onClick={() => toggleFollow(person)}>{following.includes(person.uid) ? "Siguiendo" : "Seguir"}</button>
-          </div>)}
-          {profiles.length === 0 && <p>Cuando haya más personas, las sugerencias aparecerán aquí.</p>}
+            <p className="suggestion-footer">Archivo91 · Comunidad social</p>
+          </aside>
         </div>
-        <p className="rail-footer">Acerca de · Ayuda · Privacidad<br />Archivo91 no está afiliado con Instagram o Meta.<br />© 2026 Archivo91</p>
-      </aside>
+      </section>}
 
-      <nav className="mobile-nav">
-        {[navItems[0], navItems[1], navItems[2], navItems[3], navItems[4], navItems[6]].map(item => {
-          const Icon = item.icon;
-          return <button key={item.id} className={page === item.id ? "active" : ""} onClick={() => choosePage(item.id)} aria-label={item.label}><Icon size={22} />{item.id === "notifications" && unreadNotifications > 0 && <i />}</button>;
-        })}
-      </nav>
+      {page === "explore" && <section className="explore-page">
+        <div className="page-heading"><div><span className="eyebrow">DESCUBRIR</span><h1>Explorar personas</h1><p>Encuentra y sigue otras cuentas de la comunidad.</p></div></div>
+        <div className="search-box"><Search size={18} /><input placeholder="Buscar por nombre o usuario" value={searchText} onChange={e => setSearchText(e.target.value)} /></div>
+        <div className="people-list">{filteredPeople.map(person => <div className="person-row" key={person.uid}>
+          <button className="avatar-button" onClick={() => openProfile(person)}><Avatar profile={person} size="large" /></button>
+          <button className="person-info" onClick={() => openProfile(person)}><strong>{person.displayName || person.username}</strong><span>@{person.username}</span><small>{person.bio || "Usuario de Archivo91"}</small></button>
+          <button className={following.includes(person.uid) ? "secondary-button" : "follow-button"} onClick={() => toggleFollow(person)}>{following.includes(person.uid) ? "Siguiendo" : "Seguir"}</button>
+          <button className="icon-button" title="Enviar mensaje" onClick={() => openConversation(person)}><MessageCircle size={18} /></button>
+        </div>)}
+        {filteredPeople.length === 0 && <div className="empty-state"><Search size={28} /><h3>No encontramos personas</h3><p>Prueba con otro nombre de usuario.</p></div>}</div>
+      </section>}
 
-      <input ref={postImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) choosePostImage(e.target.files[0]); e.target.value = ""; setShowCreate(true); }} />
-      <input ref={storyImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) chooseStoryImage(e.target.files[0]); e.target.value = ""; }} />
-      <input ref={avatarInput} className="hidden-input" type="file" accept="image/*" onChange={async e => { try { if (e.target.files?.[0]) setProfileAvatar(await compressImage(e.target.files[0], 350000)); } catch (err) { setNotice(friendlyError(err)); } e.target.value = ""; }} />
+      {page === "profile" && <section className="profile-page">{(() => {
+        const shown = selectedProfile || profile;
+        const isOwn = shown.uid === user.uid;
+        const followerCount = allFollows.filter(item => item.followingId === shown.uid).length;
+        const followingCount = allFollows.filter(item => item.followerId === shown.uid).length;
+        return <>
+          <div className="profile-header"><Avatar profile={shown} size="profile" /><div className="profile-details">
+            <div className="profile-name-line"><h1>{shown.username}</h1>
+              {isOwn ? <button className="secondary-button" onClick={() => setPage("settings")}>Editar perfil</button> : <>
+                <button className={following.includes(shown.uid) ? "secondary-button" : "follow-button"} onClick={() => toggleFollow(shown)}>{following.includes(shown.uid) ? "Siguiendo" : "Seguir"}</button>
+                <button className="secondary-button" onClick={() => openConversation(shown)}>Mensaje</button>
+              </>}
+            </div>
+            <div className="profile-stats"><span><strong>{selectedPosts.length}</strong> publicaciones</span><span><strong>{followerCount}</strong> seguidores</span><span><strong>{followingCount}</strong> seguidos</span></div>
+            <strong>{shown.displayName || shown.username}</strong><p>{shown.bio || "Todavía no ha añadido una presentación."}</p>
+          </div></div>
+          <div className="profile-tabs"><span className="active-tab"><ImageIcon size={15} /> PUBLICACIONES</span></div>
+          <div className="profile-grid">{selectedPosts.map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
+            {post.mediaDataUrl ? <img src={post.mediaDataUrl} alt="" loading="lazy" /> : <div className="grid-text-post">{post.text}</div>}
+            <span><Heart size={16} fill="white" /> {(post.likedBy || []).length}</span>
+          </button>)}{selectedPosts.length === 0 && <div className="empty-state"><ImageIcon size={28} /><h3>Sin publicaciones todavía</h3><p>Cuando se compartan publicaciones, aparecerán aquí.</p></div>}</div>
+        </>;
+      })()}</section>}
 
-      {showCreate && <div className="modal-backdrop" onClick={() => { setShowCreate(false); setPostImage(""); setStoryImage(""); }}>
-        <section className="create-modal" onClick={e => e.stopPropagation()}>
-          <header><button className="icon-button" onClick={() => { setShowCreate(false); setPostImage(""); setStoryImage(""); }}><X size={20} /></button><strong>Crear</strong><span /></header>
-          {storyImage ? <div className="create-story-preview"><img src={storyImage} alt="Vista previa de historia" /><p>Tu historia desaparecerá después de 24 horas.</p><button className="primary-button" onClick={publishStory} disabled={busy}>{busy ? "Publicando..." : "Compartir historia"}</button></div> : <form className="create-form" onSubmit={publishPost}>
-            <div className="create-user"><Avatar profile={profile} /><strong>{profile.username}</strong></div>
-            <textarea value={postText} onChange={e => setPostText(e.target.value)} placeholder="Escribe un pie de foto..." rows="5" maxLength="2200" />
-            {postImage && <div className="post-image-preview"><img src={postImage} alt="Vista previa de publicación" /><button type="button" className="remove-preview" onClick={() => setPostImage("")}><X size={17} /></button></div>}
-            <div className="create-modal-tools"><button type="button" onClick={() => postImageInput.current?.click()}><ImagePlus size={20} /> Añadir foto</button><span>{postText.length}/2200 · imagen comprimida</span></div>
-            <button className="primary-button" disabled={busy || (!postText.trim() && !postImage)}>{busy ? "Publicando..." : "Compartir"}</button>
-          </form>}
-          <div className="story-create-link"><button onClick={() => storyImageInput.current?.click()}><Camera size={17} /> Crear historia con foto</button></div>
-        </section>
-      </div>}
+      {page === "settings" && <section className="profile-edit-page">
+        <button className="back-link" onClick={() => setPage("profile")}><ArrowLeft size={16} /> Volver al perfil</button>
+        <h1>Editar perfil</h1>
+        <form onSubmit={saveProfile} className="profile-form">
+          <div className="avatar-edit"><button type="button" onClick={() => avatarInput.current?.click()}><Avatar profile={{ ...profile, avatarDataUrl: profileAvatar }} size="profile" /><span><Camera size={18} /></span></button><div><strong>{profile.username}</strong><small>Elige una foto de perfil pequeña.</small></div></div>
+          <label>Nombre visible<input value={profileName} onChange={e => setProfileName(e.target.value)} maxLength="40" /></label>
+          <label>Presentación<textarea value={profileBio} onChange={e => setProfileBio(e.target.value)} maxLength="160" rows="4" /></label>
+          <div className="muted-counter">{profileBio.length}/160</div>
+          <button className="primary-button">Guardar cambios</button>
+        </form>
+        <p className="storage-note">Las imágenes se comprimen y se guardan dentro de Firestore. Cada archivo tiene un tamaño máximo limitado para respetar las restricciones del plan Spark.</p>
+      </section>}
 
-      {activeStory && <div className="story-viewer-backdrop" onClick={() => setActiveStory(null)}>
-        <button className="story-close" onClick={() => setActiveStory(null)}><X size={23} /></button>
-        <div className="story-viewer" onClick={e => e.stopPropagation()}>
-          <div className="story-viewer-top"><Avatar profile={profiles.find(item => item.uid === activeStory.ownerId) || { username: activeStory.username }} size="small" /><strong>{activeStory.username}</strong><span>{relativeDate(activeStory.createdAt)}</span>{activeStory.ownerId === user.uid && <button onClick={() => deleteStory(activeStory)}><Trash2 size={17} /></button>}</div>
-          <img src={activeStory.mediaDataUrl} alt="Historia" />
-          <div className="story-view-count">{(activeStory.viewedBy || []).length} visualizaciones</div>
-        </div>
-      </div>}
+      {page === "messages" && <section className="messages-page"><div className="messages-shell">
+        <aside className="conversation-sidebar">
+          <div className="messages-heading"><div><h1>Mensajes</h1><span>{profile.username}</span></div><button className="icon-button" onClick={() => { setSearchText(""); setNewMessageTarget({}); }} aria-label="Nuevo mensaje"><PlusSquare size={21} /></button></div>
+          {conversations.map(conv => {
+            const otherId = (conv.participants || []).find(id => id !== user.uid);
+            const info = conv.participantInfo?.[otherId] || {};
+            const person = profiles.find(item => item.uid === otherId);
+            return <button key={conv.id} className={"conversation-item " + (activeConversation?.id === conv.id ? "selected" : "")} onClick={() => { setActiveConversation(conv); setNewMessageTarget(null); }}>
+              <Avatar profile={person || { username: info.username || conv.name || "U" }} size="large" /><span><strong>{conv.name || info.username || person?.username || "Conversación"}</strong><small>{conv.lastMessage || "Inicia una conversación"}</small></span>
+            </button>;
+          })}
+          {conversations.length === 0 && <div className="conversation-empty">Todavía no hay conversaciones. Inicia un chat desde Explorar.</div>}
+        </aside>
+        <MessageThread key={activeConversation?.id || "empty"} conversation={activeConversation} currentUser={user} messageText={messageText} setMessageText={setMessageText} sendMessage={sendMessage} messageBottom={messageBottom} onStart={() => { setSearchText(""); setNewMessageTarget({}); }} onBack={() => setActiveConversation(null)} />
+      </div></section>}
 
-      {commentPost && <div className="modal-backdrop" onClick={() => setCommentPost(null)}>
-        <section className="comments-modal" onClick={e => e.stopPropagation()}>
-          <header><strong>Comentarios</strong><button className="icon-button" onClick={() => setCommentPost(null)}><X size={20} /></button></header>
-          <div className="comment-original"><strong>@{commentPost.username}</strong><p>{commentPost.text}</p></div>
-          <div className="comments-list">
-            {comments.map(comment => <div className="comment-row" key={comment.id}><Avatar profile={profiles.find(item => item.uid === comment.ownerId) || { username: comment.username }} size="small" /><div><strong>@{comment.username}</strong><p>{comment.text}</p></div>{comment.ownerId === user.uid && <button className="icon-button" onClick={() => deleteDoc(doc(db, "posts", commentPost.id, "comments", comment.id)).catch(err => setNotice(friendlyError(err)))}><Trash2 size={15} /></button>}</div>)}
-            {comments.length === 0 && <div className="comments-empty">Todavía no hay comentarios.</div>}
-          </div>
-          <form className="comment-form" onSubmit={sendComment}><input value={commentText} onChange={e => setCommentText(e.target.value)} placeholder="Añade un comentario..." maxLength="800" /><button disabled={!commentText.trim()} aria-label="Enviar comentario"><Send size={19} /></button></form>
-        </section>
-      </div>}
+      {page === "notifications" && <section className="notifications-page">
+        <div className="page-heading"><div><span className="eyebrow">ACTIVIDAD</span><h1>Notificaciones</h1><p>Me gusta, comentarios, nuevos seguidores y mensajes.</p></div><button className="secondary-button" onClick={markAllNotificationsRead}>Marcar todo como leído</button></div>
+        <div className="notifications-list">{notifications.map(item => <button className={"notification-row " + (!item.read ? "unread" : "")} key={item.id} onClick={() => {
+          markNotificationRead(item);
+          if (item.postId) { const found = posts.find(post => post.id === item.postId); if (found) setCommentPost(found); }
+          if (item.conversationId) { const found = conversations.find(conv => conv.id === item.conversationId); if (found) { setActiveConversation(found); setPage("messages"); } }
+        }}>
+          <Avatar profile={profiles.find(person => person.uid === item.actorId) || { username: item.actorUsername }} />
+          <span><strong>{item.actorUsername || "Alguien"}</strong> {item.kind === "like" ? "indicó que le gusta tu publicación." : item.kind === "comment" ? "comentó en tu publicación." : item.kind === "follow" ? "empezó a seguirte." : "te envió un mensaje."}<small>{relativeDate(item.createdAt)}</small></span>
+          {!item.read && <i />}
+        </button>)}{notifications.length === 0 && <div className="empty-state"><Bell size={28} /><h3>Todo está tranquilo</h3><p>Cuando alguien interactúe contigo, verás aquí su actividad.</p></div>}</div>
+      </section>}
 
-      {newMessageTarget && <div className="modal-backdrop" onClick={() => setNewMessageTarget(null)}>
-        <section className="new-message-modal" onClick={e => e.stopPropagation()}>
-          <header><strong>Nuevo mensaje</strong><button className="icon-button" onClick={() => setNewMessageTarget(null)}><X size={20} /></button></header>
-          <div className="search-box"><Search size={18} /><input autoFocus placeholder="Busca a quién escribir" value={searchText} onChange={e => setSearchText(e.target.value)} /></div>
-          <div className="people-list">
-            {filteredPeople.map(person => <button className="person-row" key={person.uid} onClick={() => openConversation(person)}>
-              <Avatar profile={person} /><span className="person-info"><strong>{person.displayName || person.username}</strong><small>@{person.username}</small></span><MessageCircle size={18} />
-            </button>)}
-          </div>
-        </section>
-      </div>}
+      {page === "saved" && <section className="profile-page">
+        <div className="page-heading"><div><span className="eyebrow">COLECCIÓN PERSONAL</span><h1>Guardado</h1><p>Publicaciones que guardaste para volver a verlas.</p></div></div>
+        <div className="profile-grid">{posts.filter(post => savedIds.includes(post.id)).map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
+          {post.mediaDataUrl ? <img src={post.mediaDataUrl} alt="" /> : <div className="grid-text-post">{post.text}</div>}
+        </button>)}{savedIds.length === 0 && <div className="empty-state"><Bookmark size={28} /><h3>No has guardado publicaciones</h3><p>Usa el icono de marcador en cualquier publicación.</p></div>}</div>
+      </section>}
 
-      {notice && <div className="toast-message">{notice}</div>}
-    </div>
-  );
-}
+      {page === "reels" && <section className="reels-page">
+        <div className="page-heading"><div><span className="eyebrow">VÍDEOS CORTOS</span><h1>Reels</h1><p>Vídeos verticales de la comunidad.</p></div></div>
+        <div className="reels-unavailable"><Film size={38} /><h2>Reels de vídeo no disponibles en Spark</h2><p>La carga y reproducción de vídeo requiere almacenamiento de archivos. Cloud Storage for Firebase necesita el plan Blaze. Esta versión no utiliza servicios externos ni activa cobros.</p><p>Puedes publicar imágenes y texto en el feed y compartir historias de imagen de tamaño limitado.</p></div>
+      </section>}
+    </main>
 
-function MessageThread({ conversation, currentUser, profile, messageText, setMessageText, sendMessage, messageBottom, onStart, onBack }) {
-  const [messages, setMessages] = useState([]);
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (!conversation || !db) { setMessages([]); return; }
-    setLoading(true);
-    return onSnapshot(
-      query(collection(db, "conversations", conversation.id, "messages"), orderBy("createdAt", "asc"), limit(100)),
-      snap => { setMessages(snap.docs.map(item => ({ id: item.id, ...item.data() }))); setLoading(false); },
-      () => setLoading(false)
-    );
-  }, [conversation]);
-  useEffect(() => { messageBottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
-  if (!conversation) return <div className="message-empty"><div><MessageCircle size={39} /><h2>Tus mensajes</h2><p>Envía mensajes privados a otras personas de la comunidad.</p><button className="primary-button" onClick={onStart}>Enviar mensaje</button></div></div>;
-  const otherId = (conversation.participants || []).find(id => id !== currentUser.uid);
-  const other = conversation.participantInfo?.[otherId] || {};
-  return <div className="message-thread">
-    <header><button className="icon-button message-back" onClick={onBack}><ChevronLeft size={21} /></button><div><strong>{other.username || "Conversación"}</strong><small>Mensajes privados</small></div></header>
-    <div className="message-list">
-      {loading && <div className="message-loading">Cargando mensajes...</div>}
-      {messages.map(item => <div className={"message-bubble-row " + (item.senderId === currentUser.uid ? "mine" : "")} key={item.id}><div className="message-bubble">{item.text}<small>{item.createdAt?.toDate?.().toLocaleTimeString("es-AR", {hour:"2-digit",minute:"2-digit"}) || ""}</small></div></div>)}
-      {messages.length === 0 && !loading && <div className="message-loading">Esta conversación está vacía. Envía el primer mensaje.</div>}
-      <div ref={messageBottom} />
-    </div>
-    <form className="message-compose" onSubmit={sendMessage}><input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Escribe un mensaje..." maxLength="4000" /><button className="primary-button compact" disabled={!messageText.trim()}><Send size={17} /></button></form>
+    <aside className="right-rail">
+      <button className="rail-profile" onClick={() => choosePage("profile")}><Avatar profile={profile} size="large" /><span><strong>{profile.username}</strong><small>{profile.displayName || profile.username}</small></span><b>Ver perfil</b></button>
+      <div className="rail-box"><div className="rail-heading"><strong>Sugerencias para ti</strong><button onClick={() => choosePage("explore")}>Ver todo</button></div>
+        {profiles.slice(0, 4).map(person => <div className="rail-suggestion" key={person.uid}><Avatar profile={person} /><button onClick={() => openProfile(person)}><strong>{person.username}</strong><small>{person.displayName || "Nuevo en Archivo91"}</small></button><button className="follow-mini" onClick={() => toggleFollow(person)}>{following.includes(person.uid) ? "Siguiendo" : "Seguir"}</button></div>)}
+        {profiles.length === 0 && <p>Cuando haya más personas, las sugerencias aparecerán aquí.</p>}
+      </div>
+      <p className="rail-footer">Acerca de · Ayuda · Privacidad<br />Archivo91 no está afiliado con Instagram o Meta.<br />© 2026 Archivo91</p>
+    </aside>
+
+    <nav className="mobile-nav">{[navItems[0], navItems[1], navItems[2], navItems[3], navItems[4], navItems[6]].map(item => {
+      const Icon = item.icon;
+      return <button key={item.id} className={page === item.id ? "active" : ""} onClick={() => choosePage(item.id)} aria-label={item.label}><Icon size={22} />{item.id === "notifications" && unreadNotifications > 0 && <i />}</button>;
+    })}</nav>
+
+    <input ref={postImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) choosePostImage(e.target.files[0]); e.target.value = ""; setShowCreate(true); }} />
+    <input ref={storyImageInput} className="hidden-input" type="file" accept="image/*" onChange={e => { if (e.target.files?.[0]) chooseStoryImage(e.target.files[0]); e.target.value = ""; }} />
+    <input ref={avatarInput} className="hidden-input" type="file" accept="image/*" onChange={async e => { try { if (e.target.files?.[0]) setProfileAvatar(await compressImage(e.target.files[0], 350000)); } catch (err) { setNotice(friendlyError(err)); } e.target.value = ""; }} />
+
+    {showCreate && <div className="modal-backdrop" onClick={() => { setShowCreate(false); setPostImage(""); setStoryImage(""); }}>
+      <section className="create-modal" onClick={e => e.stopPropagation()}>
+        <header><button className="icon-button" onClick={() => { setShowCreate(false); setPostImage(""); setStoryImage(""); }}><X size={20} /></button><strong>Crear</strong><span /></header>
+        {storyImage ? <div className="create-story-preview"><img src={storyImage} alt="Vista previa de historia" /><p>Tu historia desaparecerá después de 24 horas.</p><button className="primary-button" onClick={publishStory} disabled={busy}>{busy ? "Publicando..." : "Compartir historia"}</button></div> : <form className="create-form" onSubmit={publishPost}>
+          <div className="create-user"><Avatar profile={profile} /><strong>{profile.username}</strong></div>
+          <textarea value={postText} onChange={e => setPostText(e.target.value)} placeholder="Escribe un pie de foto..." rows="5" maxLength="2200" />
+          {postImage && <div className="post-image-preview"><img src={postImage} alt="Vista previa de publicación" /><button type="button" className="remove-preview" onClick={() => setPostImage("")}><X size={17} /></button></div>}
+          <div className="create-modal-tools"><button type="button" onClick={() => postImageInput.current?.click()}><ImagePlus size={20} /> Añadir foto</button><span>{postText.length}/2200 · imagen comprimida</span></div>
+          <button className="primary-button" disabled={busy || (!postText.trim() && !postImage)}>{busy ? "Publicando..." : "Compartir"}</button>
+        </form>}
+        <div className="story-create-link"><button onClick={() => storyImageInput.current?.click()}><Camera size={17} /> Crear historia con foto</button></div>
+      </section>
+    </div>}
+
+    {activeStory && <div className="story-viewer-backdrop" onClick={() => setActiveStory(null)}>
+      <button className="story-close" onClick={() => setActiveStory(null)}><X size={23} /></button>
+      <div className="story-viewer" onClick={e => e.stopPropagation()}>
+        <div className="story-viewer-top"><Avatar profile={profiles.find(item => item.uid === activeStory.ownerId) || profile} size="small" /><strong>{activeStory.username}</strong><span>{relativeDate(activeStory.createdAt)}</span>{activeStory.ownerId === user.uid && <button onClick={() => deleteStory(activeStory)}><Trash2 size={17} /></button>}</div>
+        <img src={activeStory.mediaDataUrl} alt="Historia" />
+        <div className="story-view-count">{(activeStory.viewedBy || []).length} visualizaciones</div>
+      </div>
+    </div>}
+
+    {commentPost && <div className="modal-backdrop" onClick={() => setCommentPost(null)}>
+      <section className="comments-modal" onClick={e => e.stopPropagation()}>
+        <header><strong>Comentarios</strong><button className="icon-button" onClick={() => setCommentPost(null)}><X size={20} /></button></header>
+        {commentPost.mediaDataUrl && <img className="post-media" src={commentPost.mediaDataUrl} alt="Imagen de la publicación" />}
+        <div className="comment-original"><strong>@{commentPost.username}</strong><p>{commentPost.text}</p></div>
+        <div className="comments-list">{comments.map(comment => <div className="comment-row" key={comment.id}>
+          <Avatar profile={profiles.find(item => item.uid === comment.ownerId) || { username: comment.username }} size="small" /><div><strong>@{comment.username}</strong><p>{comment.text}</p></div>
+          {comment.ownerId === user.uid && <button className="icon-button" onClick={() => deleteDoc(doc(db, "posts", commentPost.id, "comments", comment.id)).catch(err => setNotice(friendlyError(err)))}><Trash2 size={15} /></button>}
+        </div>)}{comments.length === 0 && <div className="comments-empty">Todavía no hay comentarios.</div>}</div>
+        <form className="comment-form" onSubmit={sendComment}><input value={commentText} onChange={e => setCommentText(e.target.value)} placeholder="Añade un comentario..." maxLength="800" /><button disabled={!commentText.trim()} aria-label="Enviar comentario"><Send size={19} /></button></form>
+      </section>
+    </div>}
+
+    {newMessageTarget && <div className="modal-backdrop" onClick={() => setNewMessageTarget(null)}>
+      <section className="new-message-modal" onClick={e => e.stopPropagation()}>
+        <header><strong>Nuevo mensaje</strong><button className="icon-button" onClick={() => setNewMessageTarget(null)}><X size={20} /></button></header>
+        <div className="search-box"><Search size={18} /><input autoFocus placeholder="Busca a quién escribir" value={searchText} onChange={e => setSearchText(e.target.value)} /></div>
+        <div className="people-list">{filteredPeople.map(person => <button className="person-row" key={person.uid} onClick={() => openConversation(person)}>
+          <Avatar profile={person} /><span className="person-info"><strong>{person.displayName || person.username}</strong><small>@{person.username}</small></span><MessageCircle size={18} />
+        </button>)}</div>
+      </section>
+    </div>}
+
+    {notice && <div className="toast-message">{notice}</div>}
   </div>;
 }
 
