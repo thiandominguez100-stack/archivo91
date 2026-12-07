@@ -365,11 +365,11 @@ function App() {
     event.preventDefault();
     if (!commentPost || !commentText.trim()) return;
     try {
-      await addDoc(collection(db, "posts", commentPost.id, "comments"), {
+      const commentRef = await addDoc(collection(db, "posts", commentPost.id, "comments"), {
         ownerId: user.uid, username: profile.username, displayName: profile.displayName || profile.username,
         text: commentText.trim(), createdAt: serverTimestamp()
       });
-      await notify(commentPost.ownerId, "comment", { postId: commentPost.id });
+      await notify(commentPost.ownerId, "comment", { postId: commentPost.id, commentId: commentRef.id });
       setCommentText("");
     } catch (err) { setNotice("No se pudo enviar el comentario: " + friendlyError(err)); }
   }
@@ -464,14 +464,14 @@ function App() {
     const value = messageText.trim().slice(0, 4000);
     setMessageText("");
     try {
-      await addDoc(collection(db, "conversations", activeConversation.id, "messages"), {
+      const messageRef = await addDoc(collection(db, "conversations", activeConversation.id, "messages"), {
         senderId: user.uid, senderUsername: profile.username, text: value, createdAt: serverTimestamp()
       });
       await updateDoc(doc(db, "conversations", activeConversation.id), {
         lastMessage: value.slice(0, 120), lastSenderId: user.uid, updatedAt: serverTimestamp()
       });
       await Promise.all((activeConversation.participants || []).filter(id => id !== user.uid).map(recipientId =>
-        notify(recipientId, "message", { conversationId: activeConversation.id })
+        notify(recipientId, "message", { conversationId: activeConversation.id, messageId: messageRef.id })
       ));
     } catch (err) { setNotice("No se pudo enviar el mensaje: " + friendlyError(err)); setMessageText(value); }
   }
