@@ -226,6 +226,9 @@ function App() {
   const [activeConversation, setActiveConversation] = useState(null);
   const [messageText, setMessageText] = useState("");
   const [newMessageTarget, setNewMessageTarget] = useState(null);
+  const [groupMode, setGroupMode] = useState(false);
+  const [groupSelection, setGroupSelection] = useState([]);
+  const [groupName, setGroupName] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [postMenu, setPostMenu] = useState(null);
@@ -456,6 +459,42 @@ function App() {
       setNewMessageTarget(null); setPage("messages");
     } catch (err) { setNotice("No se pudo abrir la conversación: " + friendlyError(err)); }
     finally { setBusy(false); }
+  }
+
+  async function createGroup() {
+    const participantIds = [...new Set([user.uid, ...groupSelection])];
+    if (participantIds.length < 3) {
+      setNotice("Selecciona al menos dos personas para crear un grupo.");
+      return;
+    }
+    if (participantIds.length > 10) {
+      setNotice("Los grupos admiten hasta 10 participantes.");
+      return;
+    }
+    const info = {
+      [user.uid]: { username: profile.username, displayName: profile.displayName || profile.username }
+    };
+    for (const person of profiles.filter(item => groupSelection.includes(item.uid))) {
+      info[person.uid] = { username: person.username, displayName: person.displayName || person.username };
+    }
+    setBusy(true);
+    try {
+      const name = groupName.trim().slice(0, 40) || "Nuevo grupo";
+      const created = await addDoc(collection(db, "conversations"), {
+        type: "group", name, participants: participantIds, participantInfo: info,
+        createdBy: user.uid, lastMessage: "", updatedAt: serverTimestamp(), createdAt: serverTimestamp()
+      });
+      setActiveConversation({ id: created.id, type: "group", name, participants: participantIds, participantInfo: info });
+      setNewMessageTarget(null);
+      setPage("messages");
+      setGroupSelection([]);
+      setGroupName("");
+      setGroupMode(false);
+    } catch (err) {
+      setNotice("No se pudo crear el grupo: " + friendlyError(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function sendMessage(event) {
@@ -734,13 +773,28 @@ function App() {
       </section>
     </div>}
 
-    {newMessageTarget && <div className="modal-backdrop" onClick={() => setNewMessageTarget(null)}>
+    {newMessageTarget && <div className="modal-backdrop" onClick={() => { setNewMessageTarget(null); setGroupMode(false); setGroupSelection([]); }}>
       <section className="new-message-modal" onClick={e => e.stopPropagation()}>
-        <header><strong>Nuevo mensaje</strong><button className="icon-button" onClick={() => setNewMessageTarget(null)}><X size={20} /></button></header>
-        <div className="search-box"><Search size={18} /><input autoFocus placeholder="Busca a quién escribir" value={searchText} onChange={e => setSearchText(e.target.value)} /></div>
-        <div className="people-list">{filteredPeople.map(person => <button className="person-row" key={person.uid} onClick={() => openConversation(person)}>
-          <Avatar profile={person} /><span className="person-info"><strong>{person.displayName || person.username}</strong><small>@{person.username}</small></span><MessageCircle size={18} />
-        </button>)}</div>
+        <header><strong>{groupMode ? "Crear grupo" : "Nuevo mensaje"}</strong><button className="icon-button" onClick={() => { setNewMessageTarget(null); setGroupMode(false); setGroupSelection([]); }}><X size={20} /></button></header>
+        {!groupMode ? <>
+          <button className="group-create-toggle" onClick={() => { setGroupMode(true); setSearchText(""); }}><Users size={17} /> Crear conversación grupal</button>
+          <div className="search-box"><Search size={18} /><input autoFocus placeholder="Busca a quién escribir" value={searchText} onChange={e => setSearchText(e.target.value)} /></div>
+          <div className="people-list">{filteredPeople.map(person => <button className="person-row" key={person.uid} onClick={() => openConversation(person)}>
+            <Avatar profile={person} /><span className="person-info"><strong>{person.displayName || person.username}</strong><small>@{person.username}</small></span><MessageCircle size={18} />
+          </button>)}</div>
+        </> : <>
+          <div className="group-form">
+            <label>Nombre del grupo<input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength="40" placeholder="Ej. Amigos" /></label>
+            <p>Selecciona entre 2 y 9 personas además de ti.</p>
+            <div className="people-list group-people-list">{filteredPeople.map(person => {
+              const selected = groupSelection.includes(person.uid);
+              return <button className={"person-row " + (selected ? "person-selected" : "")} key={person.uid} onClick={() => setGroupSelection(old => selected ? old.filter(id => id !== person.uid) : old.length < 9 ? [...old, person.uid] : old)}>
+                <Avatar profile={person} /><span className="person-info"><strong>{person.displayName || person.username}</strong><small>@{person.username}</small></span><span className={"group-check " + (selected ? "checked" : "")}>{selected ? "✓" : ""}</span>
+              </button>;
+            })}</div>
+            <div className="group-actions"><button className="secondary-button" onClick={() => { setGroupMode(false); setGroupSelection([]); }}>Cancelar</button><button className="primary-button" disabled={busy || groupSelection.length < 2} onClick={createGroup}>{busy ? "Creando..." : "Crear grupo"}</button></div>
+          </div>
+        </>}
       </section>
     </div>}
 
