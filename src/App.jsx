@@ -6,7 +6,7 @@ import {
 } from "firebase/auth";
 import {
   addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc,
-  limit, onSnapshot, orderBy, query, runTransaction,
+  limit, onSnapshot, orderBy, query, runTransaction, writeBatch,
   serverTimestamp, setDoc, Timestamp, updateDoc, where
 } from "firebase/firestore";
 import {
@@ -89,6 +89,7 @@ function AuthPanel() {
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [privateAccount, setPrivateAccount] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sentReset, setSentReset] = useState(false);
@@ -117,6 +118,7 @@ function AuthPanel() {
               bio: "",
               avatarDataUrl: "",
               theme: "light",
+              isPrivate: privateAccount,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp()
             });
@@ -162,6 +164,7 @@ function AuthPanel() {
           {mode === "register" && <>
             <label>Nombre de usuario<input value={username} onChange={e => setUsername(e.target.value)} minLength="3" maxLength="24" autoComplete="username" required /></label>
             <label>Nombre visible<input value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength="40" /></label>
+            <label className="auth-private-option"><input type="checkbox" checked={privateAccount} onChange={e => setPrivateAccount(e.target.checked)} /> Cuenta privada <small>Solo seguidores aprobados podrán ver tus publicaciones.</small></label>
           </>}
           <label>Correo electrónico<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label>
           <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength="6" autoComplete={mode === "login" ? "current-password" : "new-password"} required /></label>
@@ -233,10 +236,13 @@ function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [profiles, setProfiles] = useState([]);
-  const [posts, setPosts] = useState([]);
+  const [publicPosts, setPublicPosts] = useState([]);
+  const [privatePosts, setPrivatePosts] = useState([]);
   const [stories, setStories] = useState([]);
   const [following, setFollowing] = useState([]);
   const [allFollows, setAllFollows] = useState([]);
+  const [incomingFollowRequests, setIncomingFollowRequests] = useState([]);
+  const [outgoingFollowRequests, setOutgoingFollowRequests] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [savedIds, setSavedIds] = useState([]);
@@ -282,7 +288,7 @@ function App() {
 
   useEffect(() => {
     if (!user || !db) {
-      setProfile(null); setPosts([]); setProfiles([]); setAllFollows([]);
+      setProfile(null); setPublicPosts([]); setPrivatePosts([]); setProfiles([]); setAllFollows([]);
       return;
     }
     const unsubscribers = [];
@@ -303,21 +309,25 @@ function App() {
           transaction.set(usernameRef, { uid: user.uid, username });
           transaction.set(doc(db, "profiles", user.uid), {
             uid: user.uid, username, displayName: user.displayName || username,
-            bio: "", avatarDataUrl: "", theme: "light",
+            bio: "", avatarDataUrl: "", theme: "light", isPrivate: false,
             createdAt: serverTimestamp(), updatedAt: serverTimestamp()
           });
         }).catch(err => setNotice("No se pudo crear tu perfil: " + friendlyError(err)))
           .finally(() => { profileBootstrapRef.current = false; });
       }
     }, err => setNotice(friendlyError(err))));
-    unsubscribers.push(onSnapshot(query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(80)),
-      snap => setPosts(snap.docs.map(item => ({ id: item.id, ...item.data() }))),
-      err => setNotice("No se pudo cargar el feed: " + friendlyError(err))));
+    unsubscribers.push(onSnapshot(query(collection(db, "posts"), where("visibility", "==", "public"), limit(100)),
+      snap => setPublicPosts(snap.docs.map(item => ({ id: item.id, ...item.data() }))),
+      err => setNotice("No se pudo cargar el feed público: " + friendlyError(err))));
     unsubscribers.push(onSnapshot(query(collection(db, "profiles"), limit(60)), snap =>
       setProfiles(snap.docs.map(item => ({ uid: item.id, ...item.data() })).filter(item => item.uid !== user.uid)),
       err => setNotice(friendlyError(err))));
     unsubscribers.push(onSnapshot(query(collection(db, "follows"), where("followerId", "==", user.uid)),
       snap => setFollowing(snap.docs.map(item => item.data().followingId))));
+    unsubscribers.push(onSnapshot(query(collection(db, "followRequests"), where("targetId", "==", user.uid), limit(100)),
+      snap => setIncomingFollowRequests(snap.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.status === "pending"))));
+    unsubscribers.push(onSnapshot(query(collection(db, "followRequests"), where("requesterId", "==", user.uid), limit(100)),
+      snap => setOutgoingFollowRequests(snap.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => ["pending", "rejected"].includes(item.status))));
     unsubscribers.push(onSnapshot(query(collection(db, "follows"), limit(500)),
       snap => setAllFollows(snap.docs.map(item => item.data()))));
     unsubscribers.push(onSnapshot(query(collection(db, "stories"), where("expiresAt", ">", Timestamp.now()), orderBy("expiresAt"), limit(80)),
@@ -332,6 +342,30 @@ function App() {
       snap => setSavedIds(snap.docs.map(item => item.data().postId))));
     return () => unsubscribers.forEach(stop => stop());
   }, [user]);
+
+  useEffect(() => {
+    if (!user || !db) {
+      setPrivatePosts([]);
+      return;
+    }
+    const ownerIds = [...new Set([user.uid, ...following])];
+    const chunks = [];
+    for (let index = 0; index < ownerIds.length; index += 30) {
+      chunks.push(ownerIds.slice(index, index + 30));
+    }
+    const snapshots = new Map();
+    const stops = chunks.map((ids, index) => onSnapshot(
+      query(collection(db, "posts"), where("ownerId", "in", ids), limit(100)),
+      snap => {
+        snapshots.set(index, snap.docs
+          .map(item => ({ id: item.id, ...item.data() }))
+          .filter(post => post.visibility === "followers"));
+        setPrivatePosts([...snapshots.values()].flat());
+      },
+      err => setNotice("No se pudieron cargar las publicaciones privadas: " + friendlyError(err))
+    ));
+    return () => stops.forEach(stop => stop());
+  }, [user, following]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 60000);
@@ -351,8 +385,19 @@ function App() {
       err => setNotice(friendlyError(err)));
   }, [user, commentPost]);
 
+  const posts = useMemo(() => {
+    const merged = new Map();
+    [...publicPosts, ...privatePosts].forEach(post => merged.set(post.id, post));
+    return [...merged.values()].sort((a,b) =>
+      (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
+    );
+  }, [publicPosts, privatePosts]);
   const ownPosts = useMemo(() => posts.filter(post => post.ownerId === user?.uid), [posts, user]);
-  const selectedPosts = useMemo(() => !selectedProfile ? ownPosts : posts.filter(post => post.ownerId === selectedProfile.uid), [posts, selectedProfile, ownPosts]);
+  const selectedPosts = useMemo(() => {
+    if (!selectedProfile) return ownPosts;
+    if (selectedProfile.isPrivate && !following.includes(selectedProfile.uid) && selectedProfile.uid !== user?.uid) return [];
+    return posts.filter(post => post.ownerId === selectedProfile.uid);
+  }, [posts, selectedProfile, ownPosts, following, user]);
   const filteredPeople = useMemo(() => {
     const term = searchText.trim().toLowerCase();
     return profiles.filter(person => !term || (person.username || "").toLowerCase().includes(term) || (person.displayName || "").toLowerCase().includes(term));
@@ -385,7 +430,9 @@ function App() {
     try {
       await addDoc(collection(db, "posts"), {
         ownerId: user.uid, username: profile.username, displayName: profile.displayName || profile.username,
-        text: postText.trim(), mediaDataUrls: postImages, likedBy: [], createdAt: serverTimestamp()
+        text: postText.trim(), mediaDataUrls: postImages,
+        visibility: profile.isPrivate ? "followers" : "public",
+        likedBy: [], createdAt: serverTimestamp()
       });
       setPostText(""); setPostImages([]); setShowCreate(false); setNotice("Publicación compartida.");
     } catch (err) { setNotice("No se pudo publicar: " + friendlyError(err)); }
@@ -415,6 +462,10 @@ function App() {
   }
 
   async function publishStory() {
+    if (profile.isPrivate) {
+      setNotice("Las historias de cuentas privadas todavía no están disponibles en esta versión.");
+      return;
+    }
     if (!storyImage) return;
     setBusy(true);
     try {
@@ -493,13 +544,52 @@ function App() {
 
   async function toggleFollow(target) {
     const followId = user.uid + "_" + target.uid;
+    const requestId = followId;
     try {
-      if (following.includes(target.uid)) await deleteDoc(doc(db, "follows", followId));
-      else {
+      if (following.includes(target.uid)) {
+        await deleteDoc(doc(db, "follows", followId));
+      } else if (target.isPrivate) {
+        const existingRequest = outgoingFollowRequests.find(item => item.id === requestId);
+        if (existingRequest?.status === "pending") {
+          await deleteDoc(doc(db, "followRequests", requestId));
+          setNotice("Solicitud cancelada.");
+        } else {
+          if (existingRequest?.status === "rejected") {
+            await deleteDoc(doc(db, "followRequests", requestId));
+          }
+          await setDoc(doc(db, "followRequests", requestId), {
+            requesterId: user.uid,
+            targetId: target.uid,
+            status: "pending",
+            createdAt: serverTimestamp()
+          });
+          await notify(target.uid, "follow_request", { requestId });
+          setNotice("Solicitud de seguimiento enviada.");
+        }
+      } else {
         await setDoc(doc(db, "follows", followId), { followerId: user.uid, followingId: target.uid, createdAt: serverTimestamp() });
         await notify(target.uid, "follow");
       }
     } catch (err) { setNotice("No se pudo actualizar el seguimiento: " + friendlyError(err)); }
+  }
+
+  async function respondToFollowRequest(request, accept) {
+    const followId = request.requesterId + "_" + user.uid;
+    try {
+      const batch = writeBatch(db);
+      if (accept) {
+        batch.set(doc(db, "follows", followId), {
+          followerId: request.requesterId,
+          followingId: user.uid,
+          createdAt: serverTimestamp()
+        });
+      }
+      batch.update(doc(db, "followRequests", request.id), {
+        status: accept ? "accepted" : "rejected"
+      });
+      await batch.commit();
+      setNotice(accept ? "Solicitud aceptada." : "Solicitud rechazada.");
+    } catch (err) { setNotice("No se pudo responder a la solicitud: " + friendlyError(err)); }
   }
 
   async function toggleTheme() {
@@ -713,7 +803,7 @@ function App() {
 
       {page === "home" && <section className="feed-page">
         <div className="stories-row">
-          <button className="story-tile" onClick={() => ownStory ? viewStory(ownStory) : storyImageInput.current?.click()}>
+          <button className="story-tile" onClick={() => profile.isPrivate ? setNotice("Las historias de cuentas privadas todavía no están disponibles.") : (ownStory ? viewStory(ownStory) : storyImageInput.current?.click())}>
             <span className={"story-ring " + (ownStory ? "" : "own-story")}><Avatar profile={profile} size="story" />{!ownStory && <i>+</i>}</span><span>Tu historia</span>
           </button>
           {activeStories.filter(story => story.ownerId !== user.uid).map(story => {
@@ -765,7 +855,7 @@ function App() {
           <div className="profile-header"><Avatar profile={shown} size="profile" /><div className="profile-details">
             <div className="profile-name-line"><h1>{shown.username}</h1>
               {isOwn ? <button className="secondary-button" onClick={() => setPage("settings")}>Editar perfil</button> : <>
-                <button className={following.includes(shown.uid) ? "secondary-button" : "follow-button"} onClick={() => toggleFollow(shown)}>{following.includes(shown.uid) ? "Siguiendo" : "Seguir"}</button>
+                <button className={following.includes(shown.uid) ? "secondary-button" : "follow-button"} onClick={() => toggleFollow(shown)}>{following.includes(shown.uid) ? "Siguiendo" : (outgoingFollowRequests.some(item => item.targetId === shown.uid) ? "Solicitado" : (shown.isPrivate ? "Solicitar" : "Seguir"))}</button>
                 <button className="secondary-button" onClick={() => openConversation(shown)}>Mensaje</button>
               </>}
             </div>
@@ -773,10 +863,15 @@ function App() {
             <strong>{shown.displayName || shown.username}</strong><p>{shown.bio || "Todavía no ha añadido una presentación."}</p>
           </div></div>
           <div className="profile-tabs"><span className="active-tab"><ImageIcon size={15} /> PUBLICACIONES</span></div>
-          <div className="profile-grid">{selectedPosts.map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
+          {shown.isPrivate && !isOwn && !following.includes(shown.uid) ? <div className="private-profile-notice">
+            <div className="private-lock"><UserRound size={25} /></div>
+            <h2>Esta cuenta es privada</h2>
+            <p>Sigue esta cuenta para ver sus fotos y publicaciones.</p>
+            {outgoingFollowRequests.some(item => item.targetId === shown.uid) && <span>Tu solicitud está pendiente de aprobación.</span>}
+          </div> : <div className="profile-grid">{selectedPosts.map(post => <button className="profile-grid-item" key={post.id} onClick={() => { setCommentPost(post); setCommentText(""); }}>
             {postMediaList(post).length ? <img src={postMediaList(post)[0]} alt="" loading="lazy" /> : <div className="grid-text-post">{post.text}</div>}
             <span><Heart size={16} fill="white" /> {(post.likedBy || []).length}</span>
-          </button>)}{selectedPosts.length === 0 && <div className="empty-state"><ImageIcon size={28} /><h3>Sin publicaciones todavía</h3><p>Cuando se compartan publicaciones, aparecerán aquí.</p></div>}</div>
+          </button>)}{selectedPosts.length === 0 && <div className="empty-state"><ImageIcon size={28} /><h3>Sin publicaciones todavía</h3><p>Cuando se compartan publicaciones, aparecerán aquí.</p></div>}</div>}
         </>;
       })()}</section>}
 
@@ -811,13 +906,25 @@ function App() {
 
       {page === "notifications" && <section className="notifications-page">
         <div className="page-heading"><div><span className="eyebrow">ACTIVIDAD</span><h1>Notificaciones</h1><p>Me gusta, comentarios, nuevos seguidores y mensajes.</p></div><button className="secondary-button" onClick={markAllNotificationsRead}>Marcar todo como leído</button></div>
+        {incomingFollowRequests.length > 0 && <div className="follow-requests-panel">
+          <h2>Solicitudes de seguimiento</h2>
+          {incomingFollowRequests.map(request => {
+            const sender = profiles.find(person => person.uid === request.requesterId) || { username: request.requesterId.slice(0, 10) };
+            return <div className="follow-request-row" key={request.id}>
+              <Avatar profile={sender} />
+              <div><strong>{sender.username}</strong><small>Quiere seguirte</small></div>
+              <button className="primary-button compact" onClick={() => respondToFollowRequest(request, true)}>Aceptar</button>
+              <button className="secondary-button" onClick={() => respondToFollowRequest(request, false)}>Rechazar</button>
+            </div>;
+          })}
+        </div>}
         <div className="notifications-list">{notifications.map(item => <button className={"notification-row " + (!item.read ? "unread" : "")} key={item.id} onClick={() => {
           markNotificationRead(item);
           if (item.postId) { const found = posts.find(post => post.id === item.postId); if (found) setCommentPost(found); }
           if (item.conversationId) { const found = conversations.find(conv => conv.id === item.conversationId); if (found) { setActiveConversation(found); setPage("messages"); } }
         }}>
           <Avatar profile={profiles.find(person => person.uid === item.actorId) || { username: item.actorUsername }} />
-          <span><strong>{item.actorUsername || "Alguien"}</strong> {item.kind === "like" ? "indicó que le gusta tu publicación." : item.kind === "comment" ? "comentó en tu publicación." : item.kind === "follow" ? "empezó a seguirte." : "te envió un mensaje."}<small>{relativeDate(item.createdAt)}</small></span>
+          <span><strong>{item.actorUsername || "Alguien"}</strong> {item.kind === "like" ? "indicó que le gusta tu publicación." : item.kind === "comment" ? "comentó en tu publicación." : item.kind === "follow" ? "empezó a seguirte." : item.kind === "follow_request" ? "solicitó seguirte." : "te envió un mensaje."}<small>{relativeDate(item.createdAt)}</small></span>
           {!item.read && <i />}
         </button>)}{notifications.length === 0 && <div className="empty-state"><Bell size={28} /><h3>Todo está tranquilo</h3><p>Cuando alguien interactúe contigo, verás aquí su actividad.</p></div>}</div>
       </section>}
@@ -863,7 +970,7 @@ function App() {
           <div className="create-modal-tools"><button type="button" onClick={() => postImageInput.current?.click()}><ImagePlus size={20} /> Añadir foto</button><span>{postText.length}/2200 · {postImages.length}/5 imágenes</span></div>
           <button className="primary-button" disabled={busy || (!postText.trim() && postImages.length === 0)}>{busy ? "Publicando..." : "Compartir"}</button>
         </form>}
-        <div className="story-create-link"><button onClick={() => storyImageInput.current?.click()}><Camera size={17} /> Crear historia con foto</button></div>
+        {!profile.isPrivate && <div className="story-create-link"><button onClick={() => storyImageInput.current?.click()}><Camera size={17} /> Crear historia con foto</button></div>}
       </section>
     </div>}
 

@@ -7,6 +7,19 @@ service cloud.firestore {
     function profilePath(uid) {
       return /databases/$(database)/documents/profiles/$(uid);
     }
+    function followPath(followerId, followingId) {
+      return /databases/$(database)/documents/follows/$(followerId + '_' + followingId);
+    }
+    function postPath(postId) {
+      return /databases/$(database)/documents/posts/$(postId);
+    }
+    function canReadPost(postId) {
+      return signedIn() && (
+        get(postPath(postId)).data.ownerId == request.auth.uid
+        || get(postPath(postId)).data.visibility == 'public'
+        || exists(followPath(request.auth.uid, get(postPath(postId)).data.ownerId))
+      );
+    }
     function validProfileActor() {
       return signedIn()
         && exists(profilePath(request.auth.uid))
@@ -44,8 +57,9 @@ service cloud.firestore {
         && request.resource.data.bio == ""
         && request.resource.data.avatarDataUrl == ""
         && request.resource.data.theme == "light"
+        && request.resource.data.isPrivate is bool
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
-        && request.resource.data.keys().hasOnly(['uid','username','displayName','bio','avatarDataUrl','theme','createdAt','updatedAt']);
+        && request.resource.data.keys().hasOnly(['uid','username','displayName','bio','avatarDataUrl','theme','isPrivate','createdAt','updatedAt']);
       allow update: if owns(uid)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.username == resource.data.username
@@ -56,7 +70,7 @@ service cloud.firestore {
         && request.resource.data.bio.size() <= 160
         && request.resource.data.avatarDataUrl is string
         && request.resource.data.avatarDataUrl.size() <= 360000
-        && request.resource.data.theme in ['light','dark'];
+        && request.resource.data.theme in ['light','dark']
       allow delete: if owns(uid);
     }
 
@@ -72,18 +86,28 @@ service cloud.firestore {
     }
 
     match /posts/{postId} {
-      allow read: if signedIn();
+      allow read: if signedIn() && (
+        resource.data.ownerId == request.auth.uid
+        || resource.data.visibility == 'public'
+        || exists(followPath(request.auth.uid, resource.data.ownerId))
+      );
       allow create: if signedIn()
         && exists(profilePath(request.auth.uid))
+        && get(profilePath(request.auth.uid)).data.isPrivate != true
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.username == get(profilePath(request.auth.uid)).data.username
         && request.resource.data.displayName == get(profilePath(request.auth.uid)).data.displayName
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 2200
         && validMediaUrls(request.resource.data.mediaDataUrls)
+        && request.resource.data.visibility is string
+        && (
+          (get(profilePath(request.auth.uid)).data.isPrivate == true && request.resource.data.visibility == 'followers')
+          || (get(profilePath(request.auth.uid)).data.isPrivate != true && request.resource.data.visibility == 'public')
+        )
         && request.resource.data.likedBy == []
-        && request.resource.data.keys().hasOnly(['ownerId','username','displayName','text','mediaDataUrls','likedBy','createdAt']);
-      allow update: if signedIn() && (
+        && request.resource.data.keys().hasOnly(['ownerId','username','displayName','text','mediaDataUrls','visibility','likedBy','createdAt']);
+      allow update: if signedIn() && canReadPost(postId) && (
         (
           resource.data.ownerId == request.auth.uid
           && request.resource.data.ownerId == resource.data.ownerId
@@ -111,8 +135,9 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
 
       match /comments/{commentId} {
-        allow read: if signedIn();
+        allow read: if canReadPost(postId);
         allow create: if signedIn()
+          && canReadPost(postId)
           && exists(profilePath(request.auth.uid))
           && request.resource.data.ownerId == request.auth.uid
           && request.resource.data.username == get(profilePath(request.auth.uid)).data.username
@@ -135,6 +160,7 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/posts/$(postId)).data.ownerId == request.auth.uid
         );
         allow update: if signedIn()
+          && canReadPost(postId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
           && request.resource.data.likedBy is list
           && (
@@ -178,14 +204,65 @@ service cloud.firestore {
     match /follows/{followId} {
       allow read: if signedIn();
       allow create: if signedIn()
-        && request.resource.data.followerId == request.auth.uid
+        && request.resource.data.followerId is string
         && request.resource.data.followingId is string
-        && request.resource.data.followingId != request.auth.uid
+        && request.resource.data.followingId != request.resource.data.followerId
         && exists(profilePath(request.resource.data.followingId))
-        && followId == request.auth.uid + '_' + request.resource.data.followingId
-        && request.resource.data.keys().hasOnly(['followerId','followingId','createdAt']);
-      allow delete: if signedIn() && resource.data.followerId == request.auth.uid;
+        && followId == request.resource.data.followerId + '_' + request.resource.data.followingId
+        && request.resource.data.keys().hasOnly(['followerId','followingId','createdAt'])
+        && (
+          (
+            request.resource.data.followerId == request.auth.uid
+            && get(profilePath(request.resource.data.followingId)).data.isPrivate != true
+          )
+          ||
+          (
+            request.resource.data.followingId == request.auth.uid
+            && exists(/databases/$(database)/documents/followRequests/$(followId))
+            && get(/databases/$(database)/documents/followRequests/$(followId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/followRequests/$(followId)).data.requesterId == request.resource.data.followerId
+            && get(/databases/$(database)/documents/followRequests/$(followId)).data.targetId == request.auth.uid
+          )
+        );
+      allow delete: if signedIn() && (
+        resource.data.followerId == request.auth.uid || resource.data.followingId == request.auth.uid
+      );
       allow update: if false;
+    }
+
+    match /followRequests/{requestId} {
+      allow read: if signedIn()
+        && (resource.data.requesterId == request.auth.uid || resource.data.targetId == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.requesterId == request.auth.uid
+        && request.resource.data.targetId is string
+        && request.resource.data.targetId != request.auth.uid
+        && requestId == request.auth.uid + '_' + request.resource.data.targetId
+        && exists(profilePath(request.resource.data.targetId))
+        && get(profilePath(request.resource.data.targetId)).data.isPrivate == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['requesterId','targetId','status','createdAt']);
+
+      allow update: if signedIn()
+        && resource.data.targetId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.requesterId == resource.data.requesterId
+        && request.resource.data.targetId == resource.data.targetId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && (
+          (
+            request.resource.data.status == 'accepted'
+            && existsAfter(/databases/$(database)/documents/follows/$(request.resource.data.requesterId + '_' + request.auth.uid))
+            && getAfter(/databases/$(database)/documents/follows/$(request.resource.data.requesterId + '_' + request.auth.uid)).data.followerId == request.resource.data.requesterId
+            && getAfter(/databases/$(database)/documents/follows/$(request.resource.data.requesterId + '_' + request.auth.uid)).data.followingId == request.auth.uid
+          )
+          || request.resource.data.status == 'rejected'
+        );
+
+      allow delete: if signedIn()
+        && resource.data.requesterId == request.auth.uid
+        && resource.data.status in ['pending','rejected'];
     }
 
     match /savedPosts/{saveId} {
@@ -206,7 +283,7 @@ service cloud.firestore {
         && request.resource.data.actorId == request.auth.uid
         && request.resource.data.recipientId is string
         && request.resource.data.recipientId != request.auth.uid
-        && request.resource.data.kind in ['like','comment','follow','message']
+        && request.resource.data.kind in ['like','comment','follow','follow_request','message']
         && request.resource.data.read == false
         && (
           (
@@ -234,6 +311,15 @@ service cloud.firestore {
           )
           ||
           (
+            request.resource.data.kind == 'follow_request'
+            && request.resource.data.requestId is string
+            && exists(/databases/$(database)/documents/followRequests/$(request.resource.data.requestId))
+            && get(/databases/$(database)/documents/followRequests/$(request.resource.data.requestId)).data.requesterId == request.auth.uid
+            && get(/databases/$(database)/documents/followRequests/$(request.resource.data.requestId)).data.targetId == request.resource.data.recipientId
+            && get(/databases/$(database)/documents/followRequests/$(request.resource.data.requestId)).data.status == 'pending'
+          )
+          ||
+          (
             request.resource.data.kind == 'message'
             && request.resource.data.conversationId is string
             && request.resource.data.messageId is string
@@ -244,7 +330,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId)/messages/$(request.resource.data.messageId)).data.senderId == request.auth.uid
           )
         )
-        && request.resource.data.keys().hasOnly(['recipientId','actorId','actorUsername','actorDisplayName','kind','read','createdAt','postId','commentId','conversationId','messageId']);
+        && request.resource.data.keys().hasOnly(['recipientId','actorId','actorUsername','actorDisplayName','kind','read','createdAt','postId','commentId','conversationId','messageId','requestId']);
       allow update: if signedIn()
         && resource.data.recipientId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])

@@ -6,6 +6,7 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 
 ### Cuenta y perfil
 - Registro e inicio de sesión con correo y contraseña.
+- Opción de crear cuentas privadas desde el registro; las solicitudes de seguimiento pueden aceptarse o rechazarse.
 - Inicio de sesión con Google (debe habilitarse en Firebase Authentication).
 - Restablecimiento de contraseña por correo.
 - Creación automática del perfil al registrarse con Google.
@@ -22,7 +23,7 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 - Explorar usuarios, seguir/dejar de seguir y contadores básicos.
 
 ### Historias y mensajes
-- Historias de imagen con visualizaciones y caducidad lógica a las 24 horas.
+- Historias de imagen con visualizaciones y caducidad lógica a las 24 horas (solo cuentas públicas en esta fase).
 - Mensajes privados individuales en tiempo real.
 - Conversaciones grupales de hasta 10 participantes.
 - Notificaciones de me gusta, comentarios, nuevos seguidores y mensajes.
@@ -35,12 +36,13 @@ Archivo91 es una adaptación independiente de las pantallas y flujos sociales de
 - Solo los participantes pueden leer conversaciones y mensajes.
 - Solo el destinatario puede marcar sus notificaciones como leídas.
 - Se valida la autoría de las notificaciones con el post, comentario, seguimiento o mensaje correspondiente.
+- Las publicaciones privadas solo se consultan desde la cuenta propietaria o desde cuentas con seguimiento aprobado; los comentarios heredan ese permiso.
 
 Las reglas se encuentran en `firestore.rules`.
 
 ## Funciones pendientes
 
-Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, adjuntos y stickers en mensajes, silenciar conversaciones, abandonar y renombrar grupos, cuentas privadas y solicitudes de seguimiento, destacados y archivo de historias, filtros/crop avanzados, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
+Esta rama todavía no es una implementación completa de Instagram ni una copia funcional de las 930 entradas del repositorio original. Aún faltan: carga de vídeos y Reels, llamadas, solicitudes de mensajes, carpetas Principal/General, adjuntos y stickers en mensajes, silenciar conversaciones, abandonar y renombrar grupos, cambiar la privacidad de una cuenta después del registro, historias privadas, destacados y archivo de historias, filtros/crop avanzados, etiquetas de personas/colaboradores, ubicación, respuestas avanzadas de historias y otras funciones del proyecto original.
 
 ## Límite de medios y plan Spark
 
