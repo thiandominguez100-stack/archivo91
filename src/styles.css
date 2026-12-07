@@ -384,3 +384,22 @@ h1 { margin: 5px 0 0; font-size: 25px; letter-spacing: -.7px; font-weight: 740; 
 .theme-dark .reels-unavailable h2 { color: #eee; }
 .theme-dark .google-button { background: #25252c; border-color: #44444d; color: #eee; }
 .theme-dark .google-button:hover { background: #303039; }
+
+.comment-main { flex: 1; min-width: 0; }
+.comment-meta { display: flex; gap: 13px; margin-top: 7px; }
+.comment-meta button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: #999; font-size: 9px; font-weight: 650; }
+.comment-meta button:hover, .comment-meta button.comment-liked { color: #e34c65; }
+.reply-comment { margin-left: 24px; }
+.reply-context { display: block; margin-top: 3px; color: #9b8bc7; font-size: 9px; }
+.replying-to { display: flex; align-items: center; gap: 8px; padding: 7px 15px; color: #7965c8; background: #f7f5fd; font-size: 10px; }
+.replying-to button { display: grid; place-items: center; margin-left: auto; padding: 3px; border: 0; background: transparent; color: inherit; }
+.edit-post-modal { width: min(100%, 500px); background: white; border-radius: 11px; overflow: hidden; }
+.edit-post-modal > header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; padding: 13px 16px; font-size: 12px; }
+.edit-post-modal form { display: flex; flex-direction: column; gap: 12px; padding: 15px; }
+.edit-post-modal form > img { max-height: 250px; max-width: 100%; object-fit: contain; background: #f5f5f5; }
+.edit-post-modal textarea { min-height: 100px; padding: 10px; border: 1px solid #ddd; border-radius: 7px; resize: vertical; font: inherit; font-size: 12px; }
+.edit-post-actions { display: flex; justify-content: space-between; align-items: center; color: #999; font-size: 10px; }
+.theme-dark .edit-post-modal { background: #19191f; color: #eee; }
+.theme-dark .edit-post-modal > header { border-color: var(--border); }
+.theme-dark .edit-post-modal textarea { background: #24242b; border-color: #44444d; color: #eee; }
+.theme-dark .replying-to { background: #29243a; color: #c2b3ff; }

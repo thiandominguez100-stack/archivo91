@@ -107,12 +107,33 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 800
-          && request.resource.data.keys().hasOnly(['ownerId','username','displayName','text','createdAt']);
+          && request.resource.data.likedBy == []
+          && request.resource.data.keys().hasOnly(['ownerId','username','displayName','text','likedBy','createdAt','parentId','parentUsername'])
+          && (
+            !('parentId' in request.resource.data)
+            || (
+              request.resource.data.parentId is string
+              && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.parentId))
+              && request.resource.data.parentUsername == get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.parentId)).data.username
+            )
+          );
         allow delete: if signedIn() && (
           resource.data.ownerId == request.auth.uid
           || get(/databases/$(database)/documents/posts/$(postId)).data.ownerId == request.auth.uid
         );
-        allow update: if false;
+        allow update: if signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+          && request.resource.data.likedBy is list
+          && (
+            (!resource.data.likedBy.hasAny([request.auth.uid])
+              && request.resource.data.likedBy.hasAll(resource.data.likedBy)
+              && request.resource.data.likedBy.size() == resource.data.likedBy.size() + 1
+              && request.resource.data.likedBy.hasAny([request.auth.uid]))
+            || (resource.data.likedBy.hasAny([request.auth.uid])
+              && resource.data.likedBy.hasAll(request.resource.data.likedBy)
+              && request.resource.data.likedBy.size() == resource.data.likedBy.size() - 1
+              && !request.resource.data.likedBy.hasAny([request.auth.uid]))
+          );
       }
     }
 

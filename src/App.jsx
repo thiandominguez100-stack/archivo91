@@ -231,6 +231,9 @@ function App() {
   const [commentText, setCommentText] = useState("");
   const [commentPost, setCommentPost] = useState(null);
   const [comments, setComments] = useState([]);
+  const [replyTo, setReplyTo] = useState(null);
+  const [editingPost, setEditingPost] = useState(null);
+  const [editText, setEditText] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [profileName, setProfileName] = useState("");
@@ -405,11 +408,39 @@ function App() {
     try {
       const commentRef = await addDoc(collection(db, "posts", commentPost.id, "comments"), {
         ownerId: user.uid, username: profile.username, displayName: profile.displayName || profile.username,
-        text: commentText.trim(), createdAt: serverTimestamp()
+        text: commentText.trim(), likedBy: [],
+        ...(replyTo ? { parentId: replyTo.id, parentUsername: replyTo.username } : {}),
+        createdAt: serverTimestamp()
       });
       await notify(commentPost.ownerId, "comment", { postId: commentPost.id, commentId: commentRef.id });
       setCommentText("");
+      setReplyTo(null);
     } catch (err) { setNotice("No se pudo enviar el comentario: " + friendlyError(err)); }
+  }
+
+  async function toggleCommentLike(comment) {
+    const liked = (comment.likedBy || []).includes(user.uid);
+    try {
+      await updateDoc(doc(db, "posts", commentPost.id, "comments", comment.id), {
+        likedBy: liked ? arrayRemove(user.uid) : arrayUnion(user.uid)
+      });
+    } catch (err) { setNotice("No se pudo actualizar el me gusta: " + friendlyError(err)); }
+  }
+
+  async function savePostEdit(event) {
+    event.preventDefault();
+    if (!editingPost) return;
+    const value = editText.trim();
+    if (!value && !editingPost.mediaDataUrl) {
+      setNotice("La publicación debe contener texto o una imagen.");
+      return;
+    }
+    try {
+      await updateDoc(doc(db, "posts", editingPost.id), { text: value });
+      setEditingPost(null);
+      setEditText("");
+      setNotice("Publicación actualizada.");
+    } catch (err) { setNotice("No se pudo editar: " + friendlyError(err)); }
   }
 
   async function deletePost(post) {
@@ -604,7 +635,10 @@ function App() {
           <button className="icon-button" aria-label="Opciones" onClick={() => setPostMenu(postMenu === post.id ? null : post.id)}><MoreHorizontal size={21} /></button>
           {postMenu === post.id && <div className="post-menu">
             <button onClick={() => toggleSave(post)}><Bookmark size={16} />{saved ? "Quitar de guardados" : "Guardar publicación"}</button>
-            {post.ownerId === user.uid && <button className="danger-text" onClick={() => deletePost(post)}><Trash2 size={16} />Eliminar</button>}
+            {post.ownerId === user.uid && <>
+              <button onClick={() => { setEditingPost(post); setEditText(post.text || ""); setPostMenu(null); }}>Editar publicación</button>
+              <button className="danger-text" onClick={() => deletePost(post)}><Trash2 size={16} />Eliminar</button>
+            </>}
           </div>}
         </div>
       </div>
@@ -813,11 +847,34 @@ function App() {
         <header><strong>Comentarios</strong><button className="icon-button" onClick={() => setCommentPost(null)}><X size={20} /></button></header>
         {commentPost.mediaDataUrl && <img className="post-media" src={commentPost.mediaDataUrl} alt="Imagen de la publicación" />}
         <div className="comment-original"><strong>@{commentPost.username}</strong><p>{commentPost.text}</p></div>
-        <div className="comments-list">{comments.map(comment => <div className="comment-row" key={comment.id}>
-          <Avatar profile={profiles.find(item => item.uid === comment.ownerId) || { username: comment.username }} size="small" /><div><strong>@{comment.username}</strong><p>{comment.text}</p></div>
-          {comment.ownerId === user.uid && <button className="icon-button" onClick={() => deleteDoc(doc(db, "posts", commentPost.id, "comments", comment.id)).catch(err => setNotice(friendlyError(err)))}><Trash2 size={15} /></button>}
-        </div>)}{comments.length === 0 && <div className="comments-empty">Todavía no hay comentarios.</div>}</div>
-        <form className="comment-form" onSubmit={sendComment}><input value={commentText} onChange={e => setCommentText(e.target.value)} placeholder="Añade un comentario..." maxLength="800" /><button disabled={!commentText.trim()} aria-label="Enviar comentario"><Send size={19} /></button></form>
+        <div className="comments-list">{comments.map(comment => {
+          const liked = (comment.likedBy || []).includes(user.uid);
+          return <div className={"comment-row " + (comment.parentId ? "reply-comment" : "")} key={comment.id}>
+            <Avatar profile={profiles.find(item => item.uid === comment.ownerId) || { username: comment.username }} size="small" />
+            <div className="comment-main"><strong>@{comment.username}</strong>
+              {comment.parentUsername && <small className="reply-context">En respuesta a @{comment.parentUsername}</small>}
+              <p>{comment.text}</p>
+              <div className="comment-meta">
+                <button onClick={() => setReplyTo(comment)}>Responder</button>
+                <button className={liked ? "comment-liked" : ""} onClick={() => toggleCommentLike(comment)}><Heart size={13} fill={liked ? "currentColor" : "none"} /> {(comment.likedBy || []).length}</button>
+              </div>
+            </div>
+            {comment.ownerId === user.uid && <button className="icon-button" onClick={() => deleteDoc(doc(db, "posts", commentPost.id, "comments", comment.id)).catch(err => setNotice(friendlyError(err)))}><Trash2 size={15} /></button>}
+          </div>;
+        })}{comments.length === 0 && <div className="comments-empty">Todavía no hay comentarios.</div>}</div>
+        {replyTo && <div className="replying-to">Respondiendo a @{replyTo.username}<button onClick={() => setReplyTo(null)}><X size={13} /></button></div>}
+        <form className="comment-form" onSubmit={sendComment}><input value={commentText} onChange={e => setCommentText(e.target.value)} placeholder={replyTo ? "Escribe una respuesta..." : "Añade un comentario..."} maxLength="800" /><button disabled={!commentText.trim()} aria-label="Enviar comentario"><Send size={19} /></button></form>
+      </section>
+    </div>}
+
+    {editingPost && <div className="modal-backdrop" onClick={() => setEditingPost(null)}>
+      <section className="edit-post-modal" onClick={e => e.stopPropagation()}>
+        <header><strong>Editar publicación</strong><button className="icon-button" onClick={() => setEditingPost(null)}><X size={20} /></button></header>
+        <form onSubmit={savePostEdit}>
+          {editingPost.mediaDataUrl && <img src={editingPost.mediaDataUrl} alt="Imagen de la publicación" />}
+          <textarea value={editText} onChange={e => setEditText(e.target.value)} maxLength="2200" rows="6" placeholder="Escribe algo..." />
+          <div className="edit-post-actions"><span>{editText.length}/2200</span><button className="primary-button">Guardar cambios</button></div>
+        </form>
       </section>
     </div>}
 
